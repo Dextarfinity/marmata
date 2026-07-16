@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:8000 http://localhost:8000 http: https:; img-src 'self' data:;" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MARMATA Purchase Orders</title>
+  <link rel="stylesheet" href="../assets/system.css" />
+</head>
+<body data-view="po">
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">MM</div>
+        <div class="brand-copy">
+          <h1>MAR MATA II</h1>
+          <p>Lay Away System</p>
+        </div>
+      </div>
+      <nav class="sidebar-nav">
+        <div class="nav-section">Main Navigation</div>
+        <a class="nav-link" data-view-link="dashboard" href="dashboard.html"><span class="nav-icon">D</span>Dashboard</a>
+        <a class="nav-link" data-view-link="members" href="members.html"><span class="nav-icon">M</span>Members</a>
+        <a class="nav-link" data-view-link="beneficiaries" href="beneficiaries.html"><span class="nav-icon">B</span>Beneficiaries</a>
+        <a class="nav-link" data-view-link="collections" href="collections.html"><span class="nav-icon">C</span>Collections</a>
+        <a class="nav-link" data-view-link="claims" href="claims.html"><span class="nav-icon">R</span>Claims CRC</a>
+        <a class="nav-link" data-view-link="packages" href="packages.html"><span class="nav-icon">P</span>Packages</a>
+        <a class="nav-link" data-view-link="package-requests" href="package-requests.html"><span class="nav-icon">Q</span>Package Requests</a>
+        <a class="nav-link" data-view-link="assignments" href="assignments.html"><span class="nav-icon">T</span>Plan Assignment</a>
+        <a class="nav-link" data-view-link="employees" href="employees.html"><span class="nav-icon">E</span>Employees</a>
+        <a class="nav-link" data-view-link="po" href="po.html"><span class="nav-icon">O</span>Purchase Orders</a>
+        <a class="nav-link" data-view-link="master-data" href="master-data.html"><span class="nav-icon">A</span>Master Data</a>
+        <a class="nav-link" data-view-link="pds" href="pds.html"><span class="nav-icon">P</span>My Account</a>
+      </nav>
+      <div class="sidebar-footer">Purchase orders and line items.</div>
+    </aside>
+
+    <div class="main-shell">
+      <header class="topbar">
+        <div class="topbar-title">
+          <button class="icon-btn menu-toggle" data-menu-toggle type="button">Menu</button>
+          <h2>Purchase Orders</h2>
+          <p>Create purchase orders and manage their line items.</p>
+        </div>
+        <div class="topbar-actions">
+          <span class="status-pill" data-panel-state="po">Loading...</span>
+        </div>
+      </header>
+
+      <main class="page">
+        <section class="page-grid three-up">
+          <article class="stat-card"><h3>Purchase Orders</h3><strong data-summary-value="total_po">--</strong></article>
+          <article class="stat-card"><h3>Line Items</h3><strong data-summary-value="total_items">--</strong></article>
+          <article class="stat-card"><h3>Total Quantity</h3><strong data-summary-value="total_quantity">--</strong></article>
+        </section>
+
+        <section class="panel" style="margin-top: 1.25rem;">
+            <div class="panel-header"><h3>Purchase Orders</h3><p>Click a row to view and manage its line items.</p></div>
+            <div class="detail-card">
+              <div class="member-toolbar">
+                <div class="member-search"><label for="poSearchInput">Search</label><input class="auth-input" id="poSearchInput" type="search" placeholder="PO number or description" /></div>
+                <div class="auth-actions">
+                  <button class="primary-btn" type="button" id="poAddButton">+ Add PO</button>
+                  <button class="ghost-btn" type="button" id="poRefreshButton">Refresh</button>
+                  <button class="ghost-btn" type="button" id="poExportButton">Export CSV</button>
+                </div>
+              </div>
+              <div class="member-toolbar" style="margin-top: 0.6rem; gap: 0.5rem; flex-wrap: wrap; align-items: flex-end;">
+                <div class="auth-actions" id="poPeriodButtons">
+                  <button class="ghost-btn" type="button" data-po-period="week">This Week</button>
+                  <button class="ghost-btn" type="button" data-po-period="month">This Month</button>
+                  <button class="ghost-btn" type="button" data-po-period="year">This Year</button>
+                  <button class="ghost-btn" type="button" data-po-period="all">All Time</button>
+                </div>
+                <div class="member-search"><label for="poDateFrom">From</label><input class="auth-input" id="poDateFrom" type="date" /></div>
+                <div class="member-search"><label for="poDateTo">To</label><input class="auth-input" id="poDateTo" type="date" /></div>
+                <div class="auth-actions"><button class="ghost-btn" type="button" id="poApplyDates">Apply Range</button></div>
+                <span class="status-pill" id="poPeriodLabel" data-state="ready">All time</span>
+              </div>
+              <div class="table-wrap" style="margin-top: 1rem;">
+                <table class="table">
+                  <thead><tr><th>ID</th><th>PO No.</th><th>Date</th><th>Description</th><th>Items</th><th>Qty</th><th>Actions</th></tr></thead>
+                  <tbody id="po-grid-body"></tbody>
+                </table>
+              </div>
+            </div>
+        </section>
+
+        <div id="poDetailHolder" hidden>
+          <div id="poDetailPanel">
+            <div class="panel-header"><h3 id="po-detail-title">Select a PO</h3><p>Line items for the selected purchase order.</p></div>
+            <div class="detail-card">
+              <div class="auth-actions">
+                <button class="primary-btn" type="button" id="poItemAddButton" disabled>+ Add Item</button>
+                <button class="ghost-btn" type="button" id="poPrintButton">Print Preview</button>
+              </div>
+              <div class="table-wrap" style="margin-top: 1rem;">
+                <table class="table">
+                  <thead><tr><th>Item ID</th><th>Item No.</th><th>Unit</th><th>Quantity</th><th>Actions</th></tr></thead>
+                  <tbody id="po-items-body"></tbody>
+                </table>
+              </div>
+              <p class="auth-help" id="poFeedback">Select a purchase order to view and edit its items.</p>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script src="../assets/common.js"></script>
+  <script src="../assets/po.js"></script>
+</body>
+</html>

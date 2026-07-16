@@ -1,0 +1,29 @@
+# Secrets — never commit
+backend/.env
+.env
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Node / Electron
+node_modules/
+dist/
+dist-desktop/
+www/build/
+
+# Native build outputs (Capacitor/Gradle)
+android/app/build/
+android/build/
+android/.gradle/
+*.apk
+*.aab
+
+# Local database backups
+DATABASE_MARMATA_BACKUP/
+*.sql.bak
+
+# OS
+Thumbs.db
+.DS_Store

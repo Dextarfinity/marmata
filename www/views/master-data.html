@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:8000 http://localhost:8000 http: https:; img-src 'self' data:;" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MARMATA Master Data</title>
+  <link rel="stylesheet" href="../assets/system.css" />
+</head>
+<body data-view="master-data">
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">MM</div>
+        <div class="brand-copy">
+          <h1>MAR MATA II</h1>
+          <p>Lay Away System</p>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav">
+        <div class="nav-section">Main Navigation</div>
+        <a class="nav-link" data-view-link="dashboard" href="dashboard.html"><span class="nav-icon">D</span>Dashboard</a>
+        <a class="nav-link" data-view-link="members" href="members.html"><span class="nav-icon">M</span>Members</a>
+        <a class="nav-link" data-view-link="beneficiaries" href="beneficiaries.html"><span class="nav-icon">B</span>Beneficiaries</a>
+        <a class="nav-link" data-view-link="collections" href="collections.html"><span class="nav-icon">C</span>Collections</a>
+        <a class="nav-link" data-view-link="claims" href="claims.html"><span class="nav-icon">R</span>Claims CRC</a>
+        <a class="nav-link" data-view-link="packages" href="packages.html"><span class="nav-icon">P</span>Packages</a>
+        <a class="nav-link" data-view-link="package-requests" href="package-requests.html"><span class="nav-icon">Q</span>Package Requests</a>
+        <a class="nav-link" data-view-link="assignments" href="assignments.html"><span class="nav-icon">T</span>Plan Assignment</a>
+        <a class="nav-link" data-view-link="employees" href="employees.html"><span class="nav-icon">E</span>Employees</a>
+        <a class="nav-link" data-view-link="po" href="po.html"><span class="nav-icon">O</span>Purchase Orders</a>
+        <a class="nav-link active" data-view-link="master-data" href="master-data.html"><span class="nav-icon">A</span>Master Data</a>
+        <a class="nav-link" data-view-link="pds" href="pds.html"><span class="nav-icon">P</span>My Account</a>
+      </nav>
+
+      <div class="sidebar-footer">
+        Branches, sections, positions, divisions, departments, locations, memory, records, and events.
+      </div>
+    </aside>
+
+    <div class="main-shell">
+      <header class="topbar">
+        <div class="topbar-title">
+          <button class="icon-btn menu-toggle" data-menu-toggle type="button">Menu</button>
+          <h2>Master Data Maintenance</h2>
+          <p>Operational admin screens mirrored from the legacy Yii module set.</p>
+        </div>
+        <div class="topbar-actions">
+          <span class="status-pill" data-panel-state="master-data">Loading master data...</span>
+          <a class="ghost-btn" href="pds.html">Employee PDS Viewer</a>
+          <a class="ghost-btn" href="landing.html">Landing</a>
+          <a class="primary-btn" href="dashboard.html">Dashboard</a>
+        </div>
+      </header>
+
+      <main class="page">
+        <section class="panel" id="userAccessCard" style="margin-bottom:1rem;">
+          <div class="panel-header">
+            <h3>User Account Access</h3>
+            <p>Enable or disable any user account. Disabling blocks login immediately and signs the user out. You cannot disable your own account.</p>
+          </div>
+          <div class="detail-card">
+            <div class="page-grid dashboard" style="margin-bottom:0.75rem;">
+              <article class="panel stat-card"><div class="metric-row"><div><span>Total Users</span><strong data-summary-value="ua_total">--</strong></div><span class="metric-badge">Accounts</span></div></article>
+              <article class="panel stat-card"><div class="metric-row"><div><span>Enabled</span><strong data-summary-value="ua_active">--</strong></div><span class="metric-badge">Active</span></div></article>
+              <article class="panel stat-card"><div class="metric-row"><div><span>Disabled</span><strong data-summary-value="ua_disabled">--</strong></div><span class="metric-badge">Blocked</span></div></article>
+            </div>
+            <div class="member-toolbar">
+              <div class="member-search">
+                <label for="userAccessSearch">Search users</label>
+                <input class="auth-input" id="userAccessSearch" type="search" placeholder="Username or name" />
+              </div>
+              <div class="auth-actions">
+                <button class="ghost-btn" type="button" id="userAccessRefresh">Refresh</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="table">
+                <thead><tr><th>Username</th><th>Name</th><th>Position</th><th>Role</th><th>Status</th><th>Action</th></tr></thead>
+                <tbody id="user-access-body"></tbody>
+              </table>
+            </div>
+            <p class="auth-help" id="userAccessFeedback">Loading user accounts...</p>
+          </div>
+        </section>
+
+        <section class="panel" id="masterPdsCard" style="margin-bottom:1rem;">
+          <div class="panel-header">
+            <h3>Employee PDS Records</h3>
+            <p>Admins can view any employee's Personal Data Sheet anytime. Opens the searchable PDS viewer.</p>
+          </div>
+          <div class="detail-card">
+            <a class="primary-btn" href="pds.html">Open Employee PDS Viewer</a>
+          </div>
+        </section>
+        <section class="page-grid three-up" id="master-data-entity-grid"></section>
+
+        <section class="panel" style="margin-top: 1rem;">
+          <div class="panel-header">
+            <h3 id="master-data-title">Select a module</h3>
+            <p id="master-data-description">Choose a master-data screen to manage from the legacy set.</p>
+          </div>
+          <div class="detail-card">
+            <div class="member-toolbar">
+              <div class="member-search">
+                <label for="masterDataSearchInput">Search records</label>
+                <input class="auth-input" id="masterDataSearchInput" type="search" placeholder="Search within the selected module" />
+              </div>
+              <div class="auth-actions">
+                <button class="primary-btn" type="button" id="masterDataAddButton">Add Record</button>
+                <button class="ghost-btn" type="button" id="masterDataSaveButton">Save Record</button>
+                <button class="ghost-btn" type="button" id="masterDataRefreshButton">Refresh Grid</button>
+                <button class="ghost-btn" type="button" id="masterDataDeleteButton">Delete Record</button>
+              </div>
+            </div>
+            <div class="auth-help">Each module loads the live table behind the legacy admin screen and can be edited in place.</div>
+          </div>
+        </section>
+
+        <section class="panel" style="margin-top: 1rem;">
+            <div class="panel-header">
+              <h3 id="master-data-grid-title">Module Grid</h3>
+              <p id="master-data-grid-meta">Select a module to populate this grid.</p>
+            </div>
+            <div class="table-wrap">
+              <table class="table">
+                <thead id="master-data-grid-head"></thead>
+                <tbody id="master-data-grid-body"></tbody>
+              </table>
+            </div>
+        </section>
+
+        <div id="masterDataPanelHolder" hidden>
+          <div id="masterDataPanel">
+            <div class="panel-header">
+              <h3 id="master-data-detail-title">Record Detail</h3>
+              <p id="master-data-detail-meta">Selected row details</p>
+            </div>
+            <div class="detail-card">
+              <div class="detail-head">
+                <div>
+                  <h3 id="master-data-detail-name">No record selected</h3>
+                  <p id="master-data-detail-status">Waiting for a selection</p>
+                </div>
+                <span class="avatar" id="master-data-detail-avatar">MD</span>
+              </div>
+              <div class="field-list" id="master-data-detail-fields"></div>
+            </div>
+            <div class="panel-header" style="border-top: 1px solid var(--shell-border);">
+              <h3 id="master-data-form-title">Maintenance Form</h3>
+              <p>Fields are generated from the selected module schema.</p>
+            </div>
+            <div class="detail-card">
+              <form id="masterDataForm" class="member-form">
+                <div class="grid-2" id="master-data-form-fields"></div>
+              </form>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script src="../assets/common.js"></script>
+  <script src="../assets/master-data.js"></script>
+  <script src="../assets/user-access.js"></script>
+</body>
+</html>

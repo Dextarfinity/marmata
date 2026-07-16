@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:8000 http://localhost:8000 http: https:; img-src 'self' data:;" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Member Login</title>
+  <link rel="stylesheet" href="../assets/system.css" />
+</head>
+<body class="entry-page member-auth" data-view="member-login">
+  <div class="entry-shell">
+    <header class="entry-topbar">
+      <div class="entry-brand">
+        <div class="entry-brand-mark">MM</div>
+        <div class="entry-brand-copy">
+          <h1>MAR MATA II</h1>
+          <p>Member access portal</p>
+        </div>
+      </div>
+      <nav class="entry-nav">
+        <a class="entry-link" href="landing.html">Back to Landing</a>
+      </nav>
+    </header>
+
+    <main class="auth-layout">
+      <section class="auth-hero">
+        <div>
+          <div class="hero-kicker">Member side</div>
+          <h2>Open your record view.</h2>
+          <p>
+            Use your member ID to open your own profile, payment history, and linked records. This follows the old system's member-oriented process while keeping it separate from employee access.
+          </p>
+          <div class="hero-actions">
+            <span class="role-tag">Profile</span>
+            <span class="role-tag">Payments</span>
+            <span class="role-tag">PDS</span>
+          </div>
+        </div>
+
+        <div class="entry-footer">
+          Tip: enter your member ID to go directly to the selected member record.
+        </div>
+      </section>
+
+      <section class="auth-panel">
+        <div class="entry-card-header">
+          <span class="auth-mode-pill">Member Login</span>
+          <h3 class="auth-title">Welcome back</h3>
+          <p class="auth-subtitle">Enter your member ID and password to continue. This page is isolated from employee access on purpose.</p>
+        </div>
+        <div class="auth-panel-inner">
+          <div class="auth-error" data-auth-error></div>
+          <form class="auth-form" id="memberLoginForm">
+            <div class="auth-field">
+              <label for="memberId">Member ID</label>
+              <input class="auth-input" id="memberId" name="memberId" type="text" placeholder="Enter member ID" autocomplete="username" />
+            </div>
+            <div class="auth-field">
+              <label for="memberPassword">Password (Birth Date)</label>
+              <input class="auth-input" id="memberPassword" name="memberPassword" type="text" placeholder="YYYY-MM-DD" autocomplete="current-password" />
+            </div>
+            <div class="auth-actions">
+              <button class="primary-btn" type="submit">Access My Records</button>
+              <a class="ghost-btn" href="employee-login.html">Employee Login</a>
+            </div>
+          </form>
+          <p class="auth-help">
+            Members have no stored password in the legacy schema, so identity is verified against the member ID and registered birth date (format YYYY-MM-DD).
+          </p>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="../assets/common.js"></script>
+  <script src="../assets/member-login.js"></script>
+</body>
+</html>

@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:8000 http://localhost:8000 http: https:; img-src 'self' data:;" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MARMATA Dashboard</title>
+  <link rel="stylesheet" href="../assets/system.css" />
+</head>
+<body data-view="dashboard">
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">MM</div>
+        <div class="brand-copy">
+          <h1>MAR MATA II</h1>
+          <p>Lay Away System</p>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav">
+        <div class="nav-section">Main Navigation</div>
+        <a class="nav-link" data-view-link="dashboard" href="dashboard.html"><span class="nav-icon">D</span>Dashboard</a>
+        <a class="nav-link" data-view-link="members" href="members.html"><span class="nav-icon">M</span>Members</a>
+        <a class="nav-link" data-view-link="beneficiaries" href="beneficiaries.html"><span class="nav-icon">B</span>Beneficiaries</a>
+        <a class="nav-link" data-view-link="collections" href="collections.html"><span class="nav-icon">C</span>Collections</a>
+        <a class="nav-link" data-view-link="claims" href="claims.html"><span class="nav-icon">R</span>Claims CRC</a>
+        <a class="nav-link" data-view-link="packages" href="packages.html"><span class="nav-icon">P</span>Packages</a>
+        <a class="nav-link" data-view-link="package-requests" href="package-requests.html"><span class="nav-icon">Q</span>Package Requests</a>
+        <a class="nav-link" data-view-link="assignments" href="assignments.html"><span class="nav-icon">T</span>Plan Assignment</a>
+        <a class="nav-link" data-view-link="employees" href="employees.html"><span class="nav-icon">E</span>Employees</a>
+        <a class="nav-link" data-view-link="po" href="po.html"><span class="nav-icon">O</span>Purchase Orders</a>
+        <a class="nav-link" data-view-link="master-data" href="master-data.html"><span class="nav-icon">A</span>Master Data</a>
+        <a class="nav-link" data-view-link="pds" href="pds.html"><span class="nav-icon">P</span>My Account</a>
+      </nav>
+
+      <div class="sidebar-footer">
+        <strong>Legacy flow</strong><br />
+        Dashboard, member records, payment reports, and PDS pages are now split into separate views.
+      </div>
+    </aside>
+
+    <div class="main-shell">
+      <header class="topbar">
+        <div class="topbar-title">
+          <button class="icon-btn menu-toggle" data-menu-toggle type="button">Menu</button>
+          <h2>Dashboard</h2>
+          <p>Internal overview inspired by the old site home screen.</p>
+        </div>
+        <div class="topbar-actions">
+          <span class="status-pill" data-panel-state="dashboard-summary">Loading summary...</span>
+          <a class="ghost-btn" href="members.html">Open Members</a>
+          <a class="primary-btn" href="collections.html">Collection Report</a>
+        </div>
+      </header>
+
+      <main class="page">
+        <section class="page-grid dashboard">
+          <article class="panel stat-card">
+            <div class="metric-row">
+              <div>
+                <span>Total Members</span>
+                <strong data-summary-value="total_members">--</strong>
+              </div>
+              <span class="metric-badge">Members</span>
+            </div>
+            <small>Legacy member registry</small>
+          </article>
+          <article class="panel stat-card">
+            <div class="metric-row">
+              <div>
+                <span>Total Packages</span>
+                <strong data-summary-value="total_packages">--</strong>
+              </div>
+              <span class="metric-badge">Packages</span>
+            </div>
+            <small>Active layaway package records</small>
+          </article>
+          <article class="panel stat-card">
+            <div class="metric-row">
+              <div>
+                <span>Total Collections</span>
+                <strong data-summary-value="total_collections">--</strong>
+              </div>
+              <span class="metric-badge">OR Logs</span>
+            </div>
+            <small>Collection transactions and receipts</small>
+          </article>
+          <article class="panel stat-card">
+            <div class="metric-row">
+              <div>
+                <span>Total Collection Amount</span>
+                <strong data-summary-value="total_collection_amount">--</strong>
+              </div>
+              <span class="metric-badge">Amount</span>
+            </div>
+            <small>Dashboard total from PostgreSQL</small>
+          </article>
+          <article class="panel stat-card" id="agent-commission-card" hidden>
+            <div class="metric-row">
+              <div>
+                <span>My Commission</span>
+                <strong data-summary-value="my_commission">--</strong>
+              </div>
+              <span class="metric-badge">Earned</span>
+            </div>
+            <small>Commission from your collected payments</small>
+          </article>
+        </section>
+
+        <section class="page-grid dashboard" id="member-growth-section" style="margin-top: 1.25rem;">
+          <article class="panel stat-card">
+            <div class="metric-row">
+              <div>
+                <span id="growth-total-label">Total Members</span>
+                <strong data-summary-value="total_members_growth">--</strong>
+              </div>
+              <span class="metric-badge">All-time</span>
+            </div>
+            <small>Every member currently on record</small>
+          </article>
+          <article class="panel stat-card">
+            <div class="metric-row">
+              <div>
+                <span>New This Week</span>
+                <strong data-summary-value="new_members_week">--</strong>
+              </div>
+              <span class="metric-badge">7 days</span>
+            </div>
+            <small>Members added in the last 7 days</small>
+          </article>
+          <article class="panel stat-card">
+            <div class="metric-row">
+              <div>
+                <span>New This Month</span>
+                <strong data-summary-value="new_members_month">--</strong>
+              </div>
+              <span class="metric-badge">30 days</span>
+            </div>
+            <small>Members added in the last 30 days</small>
+          </article>
+          <article class="panel stat-card">
+            <div class="metric-row">
+              <div>
+                <span>New This Year</span>
+                <strong data-summary-value="new_members_year">--</strong>
+              </div>
+              <span class="metric-badge">12 months</span>
+            </div>
+            <small>Members added in the last 12 months</small>
+          </article>
+        </section>
+
+        <section class="page-grid dashboard" style="margin-top: 1.25rem;">
+          <article class="panel stat-card claims-drill-card" data-claims-mode="endorsed" role="button" tabindex="0">
+            <div class="metric-row">
+              <div>
+                <span>Total Claims</span>
+                <strong data-summary-value="total_claims">--</strong>
+              </div>
+              <span class="metric-badge">Claims</span>
+            </div>
+            <small>All claim records stored in the legacy database</small>
+          </article>
+          <article class="panel stat-card claims-drill-card" data-claims-mode="endorsed" role="button" tabindex="0">
+            <div class="metric-row">
+              <div>
+                <span>CRC Endorsed</span>
+                <strong data-summary-value="endorsed_claims">--</strong>
+              </div>
+              <span class="metric-badge">CRC</span>
+            </div>
+            <small>Claims queued for committee review</small>
+          </article>
+          <article class="panel stat-card claims-drill-card" data-claims-mode="approved" role="button" tabindex="0">
+            <div class="metric-row">
+              <div>
+                <span>CRC Approved</span>
+                <strong data-summary-value="approved_claims">--</strong>
+              </div>
+              <span class="metric-badge">Approved</span>
+            </div>
+            <small>Claims marked approved by the committee</small>
+          </article>
+          <article class="panel stat-card claims-drill-card" data-claims-mode="denied" role="button" tabindex="0">
+            <div class="metric-row">
+              <div>
+                <span>CRC Denied</span>
+                <strong data-summary-value="denied_claims">--</strong>
+              </div>
+              <span class="metric-badge">Denied</span>
+            </div>
+            <small>Claims marked denied by the committee</small>
+          </article>
+        </section>
+
+        <section class="page-grid split" style="margin-top: 1.25rem;">
+          <article class="panel">
+            <div class="panel-header">
+              <h3>Best-Selling Packages</h3>
+              <p>Top packages by member count (replaces the legacy Highcharts pie).</p>
+            </div>
+            <div class="detail-card" id="chart-packages"><p class="chart-empty">Loading chart...</p></div>
+          </article>
+          <article class="panel">
+            <div class="panel-header">
+              <h3>Claims by Status</h3>
+              <p>Committee review outcomes at a glance.</p>
+            </div>
+            <div class="detail-card" id="chart-claims"><p class="chart-empty">Loading chart...</p></div>
+          </article>
+        </section>
+
+        <section class="page-grid split" style="margin-top: 1.25rem;">
+          <article class="panel">
+            <div class="panel-header">
+              <h3>Overview</h3>
+              <p>Legacy-style dashboard snapshot with the current live totals.</p>
+            </div>
+            <div class="detail-card">
+              <div class="grid-2">
+                <div class="field-row"><span>Received Payments</span><strong data-summary-value="received_payments">--</strong></div>
+                <div class="field-row"><span>Pending Payments</span><strong data-summary-value="pending_payments">--</strong></div>
+                <div class="field-row"><span>Rendered Members</span><strong data-summary-value="rendered_members">--</strong></div>
+                <div class="field-row"><span>Unrendered Members</span><strong data-summary-value="unrendered_members">--</strong></div>
+              </div>
+              <div class="pds-note">This page replaces the landing-style hero with an operational control surface: the same system information, but arranged like the old internal dashboard.</div>
+            </div>
+          </article>
+
+          <article class="panel">
+            <div class="panel-header">
+              <h3>Latest Activity</h3>
+              <p>Recent collection rows loaded from the backend.</p>
+            </div>
+            <div class="table-wrap">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Member Name</th>
+                    <th>Package</th>
+                    <th>OR Date</th>
+                    <th>OR No.</th>
+                    <th>Amount</th>
+                  </tr>
+                </thead>
+                <tbody id="dashboard-collections-body"></tbody>
+              </table>
+            </div>
+          </article>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script src="../assets/common.js"></script>
+  <script src="../assets/dashboard.js"></script>
+</body>
+</html>

@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:8000 http://localhost:8000 http: https:; img-src 'self' data:;" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MARMATA Collections</title>
+  <link rel="stylesheet" href="../assets/system.css" />
+</head>
+<body data-view="collections">
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">MM</div>
+        <div class="brand-copy">
+          <h1>MAR MATA II</h1>
+          <p>Lay Away System</p>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav">
+        <div class="nav-section">Main Navigation</div>
+        <a class="nav-link" data-view-link="dashboard" href="dashboard.html"><span class="nav-icon">D</span>Dashboard</a>
+        <a class="nav-link" data-view-link="members" href="members.html"><span class="nav-icon">M</span>Members</a>
+        <a class="nav-link" data-view-link="beneficiaries" href="beneficiaries.html"><span class="nav-icon">B</span>Beneficiaries</a>
+        <a class="nav-link" data-view-link="collections" href="collections.html"><span class="nav-icon">C</span>Collections</a>
+        <a class="nav-link" data-view-link="claims" href="claims.html"><span class="nav-icon">R</span>Claims CRC</a>
+        <a class="nav-link" data-view-link="packages" href="packages.html"><span class="nav-icon">P</span>Packages</a>
+        <a class="nav-link" data-view-link="package-requests" href="package-requests.html"><span class="nav-icon">Q</span>Package Requests</a>
+        <a class="nav-link" data-view-link="assignments" href="assignments.html"><span class="nav-icon">T</span>Plan Assignment</a>
+        <a class="nav-link" data-view-link="employees" href="employees.html"><span class="nav-icon">E</span>Employees</a>
+        <a class="nav-link" data-view-link="po" href="po.html"><span class="nav-icon">O</span>Purchase Orders</a>
+        <a class="nav-link" data-view-link="master-data" href="master-data.html"><span class="nav-icon">A</span>Master Data</a>
+        <a class="nav-link" data-view-link="pds" href="pds.html"><span class="nav-icon">P</span>My Account</a>
+      </nav>
+
+      <div class="sidebar-footer">
+        Collection report page recreated in the same flow as the old payment module.
+      </div>
+    </aside>
+
+    <div class="main-shell">
+      <header class="topbar">
+        <div class="topbar-title">
+          <button class="icon-btn menu-toggle" data-menu-toggle type="button">Menu</button>
+          <h2>Payment Workflow</h2>
+          <p>Add and update payments, then print a report with commission and status handling.</p>
+        </div>
+        <div class="topbar-actions">
+          <span class="status-pill" data-panel-state="collections-report">Loading collections...</span>
+          <a class="ghost-btn" href="members.html">Open Members</a>
+          <button class="ghost-btn" type="button" id="exportCollectionsButton">Export CSV</button>
+          <button class="ghost-btn" type="button" id="printCollectionsButton">Print Preview</button>
+          <a class="primary-btn" href="pds.html">Open PDS</a>
+        </div>
+      </header>
+
+      <main class="page">
+        <section class="page-grid three-up">
+          <article class="panel stat-card">
+            <div class="metric-row"><div><span>Total Collections</span><strong data-summary-value="total_collections">--</strong></div><span class="metric-badge">Entries</span></div>
+            <small>Count of collection records</small>
+          </article>
+          <article class="panel stat-card">
+            <div class="metric-row"><div><span>Total Collection Amount</span><strong data-summary-value="total_collection_amount">--</strong></div><span class="metric-badge">Amount</span></div>
+            <small>Overall amount collected</small>
+          </article>
+          <article class="panel stat-card">
+            <div class="metric-row"><div><span>Received vs Pending</span><strong data-summary-value="received_payments">--</strong></div><span class="metric-badge">Status</span></div>
+            <small><span data-summary-value="pending_payments">--</span> pending payments remaining</small>
+          </article>
+        </section>
+
+        <div id="collectionFormHolder" hidden>
+          <div id="collectionFormPanel">
+            <div class="panel-header">
+              <h3>Add or Update Payment</h3>
+              <p>Matches the legacy add/update payment flow and auto-handles commission/status defaults.</p>
+            </div>
+            <div class="detail-card">
+              <form class="member-form" id="collectionForm">
+                <div class="grid-2">
+                  <div class="auth-field"><label for="collectionOrNumber">OR Number</label><input class="auth-input" id="collectionOrNumber" type="text" placeholder="Receipt no. — blank to auto-generate" /></div>
+                  <div class="auth-field"><label for="collectionMemberId">Member ID</label><input class="auth-input" id="collectionMemberId" type="text" placeholder="Member ID" /></div>
+                  <div class="auth-field"><label for="collectionPackage">Package (which one is being paid)</label><select class="auth-input" id="collectionPackage"></select></div>
+                  <div class="auth-field"><label for="collectionAmount">Amount</label><input class="auth-input" id="collectionAmount" type="number" min="0" step="0.01" placeholder="0.00" /></div>
+                  <div class="auth-field"><label for="collectionDate">OR Date</label><input class="auth-input" id="collectionDate" type="date" /></div>
+                  <div class="auth-field">
+                    <label for="collectionPaymentType">Payment Type</label>
+                    <select class="auth-input" id="collectionPaymentType">
+                      <option value="Contribution">Contribution</option>
+                      <option value="Embalm (via household)">Embalm (via household)</option>
+                      <option value="Embalm (via chapel)">Embalm (via chapel)</option>
+                    </select>
+                  </div>
+                  <div class="auth-field"><label for="collectionCollectorId">Collector User ID</label><input class="auth-input" id="collectionCollectorId" type="text" placeholder="Optional collector ID" /></div>
+                  <div class="auth-field"><label for="collectionAgentCommission">Agent Commission (%)</label><input class="auth-input" id="collectionAgentCommission" type="number" min="0" max="100" step="0.01" placeholder="Type any % — e.g. 5, 10, 30" /></div>
+                </div>
+                <div class="grid-2">
+                  <div class="auth-field"><label for="collectionCommission">Commission Status</label><input class="auth-input" id="collectionCommission" type="text" placeholder="Auto computed" readonly /></div>
+                  <div class="auth-field"><label for="collectionStatus">Status</label><input class="auth-input" id="collectionStatus" type="text" placeholder="Auto computed" readonly /></div>
+                </div>
+                <div class="detail-card" id="collectionMemberInfo" style="display:none; margin-top:0.5rem;"></div>
+                <div class="auth-actions">
+                  <button class="primary-btn" type="submit" id="saveCollectionButton" data-requires-permission="Add Payment">Save Payment</button>
+                  <button class="ghost-btn" type="button" id="updateCollectionButton">Update Selected</button>
+                  <button class="ghost-btn" type="button" id="markReceivedButton" hidden>Mark as Received</button>
+                  <button class="ghost-btn" type="button" id="clearCollectionButton">Clear</button>
+                </div>
+                <p class="auth-help">Selecting a row fills the form so the record can be updated without leaving the payment screen.</p>
+              </form>
+            </div>
+          </div>
+        </div>
+
+        <section class="panel" style="margin-top: 1.25rem;">
+            <div class="panel-header">
+              <h3>Report Filters</h3>
+              <p>Search and print the same collection data in report format.</p>
+            </div>
+            <div class="detail-card">
+              <div class="grid-2">
+                <div class="auth-field"><label for="collectionSearch">Search</label><input class="auth-input" id="collectionSearch" type="search" placeholder="Member name, OR number, or package" /></div>
+                <div class="auth-field"><label for="collectionFilterMemberId">Member ID</label><input class="auth-input" id="collectionFilterMemberId" type="text" placeholder="Filter by member" /></div>
+                <div class="auth-field"><label for="collectionFilterStatus">Status</label><input class="auth-input" id="collectionFilterStatus" type="text" placeholder="Pending / Received" /></div>
+                <div class="auth-field"><label for="collectionFilterCommission">Commission</label><input class="auth-input" id="collectionFilterCommission" type="text" placeholder="Yes / No" /></div>
+                <div class="auth-field"><label for="collectionDateFrom">From</label><input class="auth-input" id="collectionDateFrom" type="date" /></div>
+                <div class="auth-field"><label for="collectionDateTo">To</label><input class="auth-input" id="collectionDateTo" type="date" /></div>
+              </div>
+              <div class="auth-actions">
+                <button class="primary-btn" type="button" id="addCollectionButton">+ Add Payment</button>
+                <button class="ghost-btn" type="button" id="reloadCollectionsButton">Refresh Report</button>
+                <button class="ghost-btn" type="button" id="resetCollectionsButton">Reset Filters</button>
+              </div>
+            </div>
+        </section>
+
+        <section class="panel" style="margin-top: 1.25rem;">
+          <div class="panel-header">
+            <h3>Printable Collection Report</h3>
+            <p>Includes commission and receipt status like the legacy report view.</p>
+          </div>
+          <div class="report-summary-grid">
+            <article class="panel stat-card compact">
+              <div class="metric-row"><div><span>Report Total</span><strong data-summary-value="report_total_amount">--</strong></div><span class="metric-badge">Amount</span></div>
+              <small>Sum of filtered rows</small>
+            </article>
+            <article class="panel stat-card compact">
+              <div class="metric-row"><div><span>Office Commission</span><strong data-summary-value="report_total_commission">--</strong></div><span class="metric-badge">Office</span></div>
+              <small>From each member's office rate</small>
+            </article>
+            <article class="panel stat-card compact">
+              <div class="metric-row"><div><span>Agent Commission</span><strong data-summary-value="report_total_agent_commission">--</strong></div><span class="metric-badge">Agent</span></div>
+              <small>From the per-payment agent rate</small>
+            </article>
+            <article class="panel stat-card compact">
+              <div class="metric-row"><div><span>Report Rows</span><strong data-summary-value="report_total_rows">--</strong></div><span class="metric-badge">Rows</span></div>
+              <small>Records included in the printable report</small>
+            </article>
+          </div>
+          <div class="table-wrap report-printable" id="collectionsReportPrintable">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Member Name</th>
+                  <th>Package</th>
+                  <th>OR Date</th>
+                  <th>OR No.</th>
+                  <th>Amount</th>
+                  <th>Commission</th>
+                  <th>Status</th>
+                  <th>Collector</th>
+                </tr>
+              </thead>
+              <tbody id="collections-grid-body"></tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script src="../assets/common.js"></script>
+  <script src="../assets/collections.js"></script>
+</body>
+</html>

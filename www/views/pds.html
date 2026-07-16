@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:8000 http://localhost:8000 http: https:; img-src 'self' data:;" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MARMATA PDS</title>
+  <link rel="stylesheet" href="../assets/system.css" />
+</head>
+<body data-view="pds">
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">MM</div>
+        <div class="brand-copy">
+          <h1>MAR MATA II</h1>
+          <p>Lay Away System</p>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav">
+        <div class="nav-section">Main Navigation</div>
+        <a class="nav-link" data-view-link="dashboard" href="dashboard.html"><span class="nav-icon">D</span>Dashboard</a>
+        <a class="nav-link" data-view-link="members" href="members.html"><span class="nav-icon">M</span>Members</a>
+        <a class="nav-link" data-view-link="beneficiaries" href="beneficiaries.html"><span class="nav-icon">B</span>Beneficiaries</a>
+        <a class="nav-link" data-view-link="collections" href="collections.html"><span class="nav-icon">C</span>Collections</a>
+        <a class="nav-link" data-view-link="claims" href="claims.html"><span class="nav-icon">R</span>Claims CRC</a>
+        <a class="nav-link" data-view-link="packages" href="packages.html"><span class="nav-icon">P</span>Packages</a>
+        <a class="nav-link" data-view-link="package-requests" href="package-requests.html"><span class="nav-icon">Q</span>Package Requests</a>
+        <a class="nav-link" data-view-link="assignments" href="assignments.html"><span class="nav-icon">T</span>Plan Assignment</a>
+        <a class="nav-link" data-view-link="employees" href="employees.html"><span class="nav-icon">E</span>Employees</a>
+        <a class="nav-link" data-view-link="po" href="po.html"><span class="nav-icon">O</span>Purchase Orders</a>
+        <a class="nav-link" data-view-link="master-data" href="master-data.html"><span class="nav-icon">A</span>Master Data</a>
+        <a class="nav-link" data-view-link="pds" href="pds.html"><span class="nav-icon">P</span>My Account</a>
+      </nav>
+
+      <div class="sidebar-footer">
+        PDS view split into the old page rhythm: page 1 through page 4.
+      </div>
+    </aside>
+
+    <div class="main-shell">
+      <header class="topbar">
+        <div class="topbar-title">
+          <button class="icon-btn menu-toggle" data-menu-toggle type="button">Menu</button>
+          <h2>Account Management</h2>
+          <p>Update your username or password, and view your Personal Data Sheet.</p>
+        </div>
+        <div class="topbar-actions">
+          <span class="status-pill" data-panel-state="pds-view">Loading PDS...</span>
+          <button class="ghost-btn" type="button" id="pdsEditToggle" data-requires-permission="PDS" hidden>Edit Section I</button>
+          <a class="ghost-btn" href="members.html">Open Members</a>
+          <a class="primary-btn" href="collections.html">Open Collections</a>
+        </div>
+      </header>
+
+      <main class="page">
+        <section class="panel" id="accountPanel">
+          <div class="panel-header">
+            <h3>Account Settings</h3>
+            <p>Change the username or password for your own account. Both require your current password.</p>
+          </div>
+          <div class="detail-card">
+            <div class="field-list">
+              <div class="field-row"><span>Signed in as</span><strong id="accountUsername">—</strong></div>
+              <div class="field-row"><span>Name</span><strong id="accountName">—</strong></div>
+              <div class="field-row"><span>Role</span><strong id="accountRole">—</strong></div>
+            </div>
+            <div class="grid-2" style="margin-top: 1rem;">
+              <form class="member-form" id="usernameForm">
+                <div class="member-history-divider" style="margin:0;">Change Username</div>
+                <div class="auth-field"><label for="acctNewUsername">New username</label><input class="auth-input" id="acctNewUsername" type="text" autocomplete="username" placeholder="New username" /></div>
+                <div class="auth-field"><label for="acctUsernameCurrentPw">Current password</label><input class="auth-input" id="acctUsernameCurrentPw" type="password" autocomplete="current-password" placeholder="Confirm with current password" /></div>
+                <div class="auth-actions"><button class="primary-btn" type="submit">Update Username</button></div>
+              </form>
+              <form class="member-form" id="passwordForm">
+                <div class="member-history-divider" style="margin:0;">Change Password</div>
+                <div class="auth-field"><label for="acctCurrentPw">Current password</label><input class="auth-input" id="acctCurrentPw" type="password" autocomplete="current-password" placeholder="Current password" /></div>
+                <div class="auth-field"><label for="acctNewPw">New password</label><input class="auth-input" id="acctNewPw" type="password" autocomplete="new-password" placeholder="At least 6 characters" /></div>
+                <div class="auth-field"><label for="acctConfirmPw">Confirm new password</label><input class="auth-input" id="acctConfirmPw" type="password" autocomplete="new-password" placeholder="Re-type new password" /></div>
+                <div class="auth-actions"><button class="primary-btn" type="submit">Update Password</button></div>
+              </form>
+            </div>
+            <p class="auth-help" id="accountFeedback">Tip: default new accounts use the password <strong>default123</strong> — change it here after your first sign-in.</p>
+          </div>
+        </section>
+
+        <section class="panel" id="pdsAdminLookupPanel" style="margin-top: 1.25rem;" hidden>
+          <div class="panel-header">
+            <h3>View Another Employee's PDS</h3>
+            <p>Admins only. Search an employee to open their Personal Data Sheet; leave this to see your own.</p>
+          </div>
+          <div class="detail-card">
+            <div class="member-toolbar">
+              <div class="member-search">
+                <label for="pdsLookupEmployeeId">Employee</label>
+                <input class="auth-input" id="pdsLookupEmployeeId" type="text" placeholder="Employee user ID — or use Browse" />
+              </div>
+              <div class="auth-actions">
+                <button class="primary-btn" type="button" id="pdsLookupLoad">Load PDS</button>
+                <button class="ghost-btn" type="button" id="pdsLookupMine">Back to My PDS</button>
+              </div>
+            </div>
+            <p class="auth-help" id="pdsLookupInfo">Showing your own PDS.</p>
+          </div>
+        </section>
+
+        <section class="panel" style="margin-top: 1.25rem;">
+          <div class="panel-header">
+            <h3>CS Form No. 212 Revised 2017</h3>
+            <p>PERSONAL DATA SHEET</p>
+          </div>
+          <div class="pds-sheet">
+            <div class="pds-page-tabs">
+              <span class="active">PAGE-1</span>
+              <span>PAGE-2</span>
+              <span>PAGE-3</span>
+              <span>PAGE-4</span>
+            </div>
+
+            <section class="pds-section">
+              <h4>I. PERSONAL INFORMATION</h4>
+              <div class="grid-2" style="margin-top: 1rem;">
+                <div class="field-row"><span>Employee ID</span><strong data-field="pds-employee-id">--</strong></div>
+                <div class="field-row"><span>User ID</span><strong data-field="pds-user-id">--</strong></div>
+                <div class="field-row"><span>Full Name</span><strong data-field="pds-full-name">--</strong></div>
+                <div class="field-row"><span>Birth Date</span><strong data-field="pds-birthdate">--</strong></div>
+                <div class="field-row"><span>Place of Birth</span><strong data-field="pds-place">--</strong></div>
+                <div class="field-row"><span>Gender</span><strong data-field="pds-gender">--</strong></div>
+                <div class="field-row"><span>Civil Status</span><strong data-field="pds-civil-status">--</strong></div>
+                <div class="field-row"><span>Citizenship</span><strong data-field="pds-citizenship">--</strong></div>
+                <div class="field-row"><span>Height</span><strong data-field="pds-height">--</strong></div>
+                <div class="field-row"><span>Weight</span><strong data-field="pds-weight">--</strong></div>
+                <div class="field-row"><span>Blood Type</span><strong data-field="pds-bloodtype">--</strong></div>
+                <div class="field-row"><span>Employment Status</span><strong data-field="pds-employment-status">--</strong></div>
+              </div>
+              <h4 style="margin-top: 1.25rem;">IDENTIFIERS AND CONTACT</h4>
+              <div class="grid-2" style="margin-top: 1rem;">
+                <div class="field-row"><span>GSIS No.</span><strong data-field="pds-gsis">--</strong></div>
+                <div class="field-row"><span>Pag-IBIG No.</span><strong data-field="pds-pagibig">--</strong></div>
+                <div class="field-row"><span>PhilHealth No.</span><strong data-field="pds-philhealth">--</strong></div>
+                <div class="field-row"><span>SSS No.</span><strong data-field="pds-sss">--</strong></div>
+                <div class="field-row"><span>TIN</span><strong data-field="pds-tin">--</strong></div>
+                <div class="field-row"><span>Mobile No.</span><strong data-field="pds-mobile">--</strong></div>
+                <div class="field-row"><span>Telephone No.</span><strong data-field="pds-telephone">--</strong></div>
+                <div class="field-row"><span>Residential Address</span><strong data-field="pds-residential-address">--</strong></div>
+                <div class="field-row"><span>Permanent Address</span><strong data-field="pds-permanent-address">--</strong></div>
+                <div class="field-row"><span>Residential Zip</span><strong data-field="pds-residential-zip">--</strong></div>
+                <div class="field-row"><span>Permanent Zip</span><strong data-field="pds-permanent-zip">--</strong></div>
+              </div>
+            </section>
+
+            <section class="pds-section">
+              <h4>II. FAMILY BACKGROUND</h4>
+              <div class="grid-2" style="margin-top: 1rem;">
+                <div class="field-row"><span>Father</span><strong data-field="pds-father">--</strong></div>
+                <div class="field-row"><span>Mother</span><strong data-field="pds-mother">--</strong></div>
+                <div class="field-row"><span>Spouse</span><strong data-field="pds-spouse">--</strong></div>
+                <div class="field-row"><span>Employer</span><strong data-field="pds-company">--</strong></div>
+                <div class="field-row"><span>Occupation</span><strong data-field="pds-position">--</strong></div>
+                <div class="field-row"><span>Business Address</span><strong data-field="pds-work-dates">--</strong></div>
+                <div class="field-row"><span>Telephone</span><strong data-field="pds-work-salary">--</strong></div>
+                <div class="field-row"><span>Relationship Notes</span><strong data-field="pds-work-status">--</strong></div>
+                <div class="field-row"><span>Family Contact</span><strong data-field="pds-work-govservice">--</strong></div>
+              </div>
+            </section>
+
+            <section class="pds-section">
+              <h4>III. EDUCATIONAL BACKGROUND / CIVIL SERVICE ELIGIBILITY</h4>
+              <div class="grid-2" style="margin-top: 1rem;">
+                <div class="field-row"><span>Education</span><strong data-field="pds-education">--</strong></div>
+                <div class="field-row"><span>Eligibility</span><strong data-field="pds-eligibility">--</strong></div>
+                <div class="field-row"><span>Exam Rating</span><strong data-field="pds-rating">--</strong></div>
+                <div class="field-row"><span>Exam Date</span><strong data-field="pds-exam-date">--</strong></div>
+                <div class="field-row"><span>Training</span><strong data-field="pds-training">--</strong></div>
+                <div class="field-row"><span>Training Hours</span><strong data-field="pds-training-hours">--</strong></div>
+                <div class="field-row"><span>Training Type</span><strong data-field="pds-training-type">--</strong></div>
+                <div class="field-row"><span>Training Conducted By</span><strong data-field="pds-training-conducted">--</strong></div>
+              </div>
+            </section>
+
+            <section class="pds-section">
+              <h4>IV. WORK EXPERIENCE / VOLUNTARY WORK / REFERENCES</h4>
+              <div class="grid-2" style="margin-top: 1rem;">
+                <div class="field-row"><span>Voluntary Work</span><strong data-field="pds-voluntary">--</strong></div>
+                <div class="field-row"><span>Other Info</span><strong data-field="pds-other-info">--</strong></div>
+                <div class="field-row"><span>Reference</span><strong data-field="pds-reference">--</strong></div>
+                <div class="field-row"><span>Government ID</span><strong data-field="pds-government-id">--</strong></div>
+                <div class="field-row"><span>ID Number</span><strong data-field="pds-id-number">--</strong></div>
+                <div class="field-row"><span>Place of Issuance</span><strong data-field="pds-id-issue">--</strong></div>
+              </div>
+              <p class="pds-note">Legacy PDS labels are approximated here while keeping the modern data bindings intact.</p>
+              <p class="pds-note" id="pds-note">The old PDS is preserved as a four-page internal form, but the data is now loaded from PostgreSQL.</p>
+            </section>
+          </div>
+        </section>
+
+        <section class="panel" style="margin-top: 1.25rem;" id="pds-edit-panel" hidden>
+          <div class="panel-header">
+            <h3 id="pdsEditTitle">Edit Personal Information (Section I)</h3>
+            <p>Mirrors the legacy "My PDS &gt; Personal Background (Update)" screen. Writes to tbl_employee.</p>
+          </div>
+          <div class="detail-card">
+            <form class="member-form" id="pdsPersonalForm">
+              <input type="hidden" id="pdsEditEmpId" />
+
+              <div class="member-history-divider" style="margin: 0;">Personal Information</div>
+              <div class="grid-2">
+                <div class="auth-field"><label for="pdsEditFirstName">First Name</label><input class="auth-input" id="pdsEditFirstName" type="text" /></div>
+                <div class="auth-field"><label for="pdsEditMiddleName">Middle Name</label><input class="auth-input" id="pdsEditMiddleName" type="text" /></div>
+                <div class="auth-field"><label for="pdsEditLastName">Last Name</label><input class="auth-input" id="pdsEditLastName" type="text" /></div>
+                <div class="auth-field"><label for="pdsEditSuffix">Suffix</label><input class="auth-input" id="pdsEditSuffix" type="text" maxlength="5" /></div>
+                <div class="auth-field"><label for="pdsEditBirthdate">Birth Date</label><input class="auth-input" id="pdsEditBirthdate" type="date" /></div>
+                <div class="auth-field">
+                  <label for="pdsEditGender">Gender</label>
+                  <select class="auth-input" id="pdsEditGender"><option value="">Select...</option><option value="Male">Male</option><option value="Female">Female</option></select>
+                </div>
+                <div class="auth-field">
+                  <label for="pdsEditCivilStatus">Civil Status</label>
+                  <select class="auth-input" id="pdsEditCivilStatus"><option value="">Select...</option><option value="Single">Single</option><option value="Married">Married</option><option value="Widowed">Widowed</option><option value="Separated">Separated</option></select>
+                </div>
+                <div class="auth-field"><label for="pdsEditCitizenship">Citizenship</label><input class="auth-input" id="pdsEditCitizenship" type="text" /></div>
+                <div class="auth-field"><label for="pdsEditPlace">Place of Birth</label><input class="auth-input" id="pdsEditPlace" type="text" /></div>
+                <div class="auth-field"><label for="pdsEditHeight">Height</label><input class="auth-input" id="pdsEditHeight" type="text" maxlength="5" /></div>
+                <div class="auth-field"><label for="pdsEditWeight">Weight</label><input class="auth-input" id="pdsEditWeight" type="text" maxlength="5" /></div>
+                <div class="auth-field"><label for="pdsEditBloodType">Blood Type</label><input class="auth-input" id="pdsEditBloodType" type="text" maxlength="10" /></div>
+              </div>
+
+              <div class="member-history-divider" style="margin: 0;">Identifiers &amp; Contact</div>
+              <div class="grid-2">
+                <div class="auth-field"><label for="pdsEditGsis">GSIS No.</label><input class="auth-input" id="pdsEditGsis" type="text" /></div>
+                <div class="auth-field"><label for="pdsEditPagibig">Pag-IBIG No.</label><input class="auth-input" id="pdsEditPagibig" type="text" /></div>
+                <div class="auth-field"><label for="pdsEditPhilhealth">PhilHealth No.</label><input class="auth-input" id="pdsEditPhilhealth" type="text" /></div>
+                <div class="auth-field"><label for="pdsEditSss">SSS No.</label><input class="auth-input" id="pdsEditSss" type="text" /></div>
+                <div class="auth-field"><label for="pdsEditTin">TIN</label><input class="auth-input" id="pdsEditTin" type="text" /></div>
+                <div class="auth-field"><label for="pdsEditMobile">Mobile No.</label><input class="auth-input" id="pdsEditMobile" type="text" /></div>
+                <div class="auth-field"><label for="pdsEditTelephone">Telephone No.</label><input class="auth-input" id="pdsEditTelephone" type="text" /></div>
+              </div>
+
+              <div class="member-history-divider" style="margin: 0;">Residential Address</div>
+              <div class="grid-2">
+                <div class="auth-field"><label for="pdsEditResHouse">House / Block / Lot</label><input class="auth-input" id="pdsEditResHouse" type="text" /></div>
+                <div class="auth-field"><label for="pdsEditResStreet">Street</label><input class="auth-input" id="pdsEditResStreet" type="text" /></div>
+                <div class="auth-field"><label for="pdsEditResVillage">Subdivision / Village</label><input class="auth-input" id="pdsEditResVillage" type="text" /></div>
+                <div class="auth-field"><label for="pdsEditResBrgy">Barangay</label><input class="auth-input" id="pdsEditResBrgy" type="text" /></div>
+                <div class="auth-field"><label for="pdsEditResCity">City / Municipality</label><input class="auth-input" id="pdsEditResCity" type="text" /></div>
+                <div class="auth-field"><label for="pdsEditResProvince">Province</label><input class="auth-input" id="pdsEditResProvince" type="text" /></div>
+                <div class="auth-field"><label for="pdsEditResZip">Zip Code</label><input class="auth-input" id="pdsEditResZip" type="text" /></div>
+              </div>
+
+              <div class="member-history-divider" style="margin: 0;">Permanent Address</div>
+              <div class="grid-2">
+                <div class="auth-field"><label for="pdsEditPermHouse">House / Block / Lot</label><input class="auth-input" id="pdsEditPermHouse" type="text" /></div>
+                <div class="auth-field"><label for="pdsEditPermStreet">Street</label><input class="auth-input" id="pdsEditPermStreet" type="text" /></div>
+                <div class="auth-field"><label for="pdsEditPermVillage">Subdivision / Village</label><input class="auth-input" id="pdsEditPermVillage" type="text" /></div>
+                <div class="auth-field"><label for="pdsEditPermBrgy">Barangay</label><input class="auth-input" id="pdsEditPermBrgy" type="text" /></div>
+                <div class="auth-field"><label for="pdsEditPermCity">City / Municipality</label><input class="auth-input" id="pdsEditPermCity" type="text" /></div>
+                <div class="auth-field"><label for="pdsEditPermProvince">Province</label><input class="auth-input" id="pdsEditPermProvince" type="text" /></div>
+                <div class="auth-field"><label for="pdsEditPermZip">Zip Code</label><input class="auth-input" id="pdsEditPermZip" type="text" /></div>
+              </div>
+
+              <div class="auth-actions">
+                <button class="primary-btn" type="submit">Save Personal Information</button>
+                <button class="ghost-btn" type="button" id="pdsEditReload">Discard Changes</button>
+              </div>
+              <p class="auth-help" id="pdsEditFeedback">Editing requires an employee login. Only Section I (personal information) is writable here.</p>
+            </form>
+          </div>
+        </section>
+
+        <section class="panel" style="margin-top: 1.25rem;" id="pds-sections-panel" hidden>
+          <div class="panel-header">
+            <h3>Manage PDS Sub-Sections</h3>
+            <p>Add, edit, and delete the repeating PDS entries (Sections II–IV) for this record.</p>
+          </div>
+          <div class="detail-card">
+            <div class="member-toolbar">
+              <div class="member-search">
+                <label for="pdsSectionSelect">Section</label>
+                <select class="auth-input" id="pdsSectionSelect">
+                  <option value="family">II. Family Background</option>
+                  <option value="education">III. Educational Background</option>
+                  <option value="eligibility">III. Civil Service Eligibility</option>
+                  <option value="work">IV. Work Experience</option>
+                  <option value="voluntary">IV. Voluntary Work</option>
+                  <option value="training">IV. Training Programs</option>
+                  <option value="otherinfo">IV. Other Information</option>
+                  <option value="references">IV. Character References</option>
+                  <option value="govid">IV. Government-Issued ID</option>
+                </select>
+              </div>
+              <div class="auth-actions">
+                <button class="primary-btn" type="button" id="pdsSectionAddButton">+ Add Entry</button>
+                <button class="ghost-btn" type="button" id="pdsSectionRefreshButton">Refresh</button>
+              </div>
+            </div>
+            <div class="table-wrap" style="margin-top: 1rem;">
+              <table class="table">
+                <thead id="pds-section-head"></thead>
+                <tbody id="pds-section-body"></tbody>
+              </table>
+            </div>
+            <p class="auth-help" id="pdsSectionFeedback">Select a section to list its entries.</p>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script src="../assets/common.js"></script>
+  <script src="../assets/pds.js"></script>
+</body>
+</html>

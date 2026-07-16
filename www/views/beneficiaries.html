@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:8000 http://localhost:8000 http: https:; img-src 'self' data:;" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MARMATA Beneficiaries</title>
+  <link rel="stylesheet" href="../assets/system.css" />
+</head>
+<body data-view="beneficiaries">
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">MM</div>
+        <div class="brand-copy">
+          <h1>MAR MATA II</h1>
+          <p>Lay Away System</p>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav">
+        <div class="nav-section">Main Navigation</div>
+        <a class="nav-link" data-view-link="dashboard" href="dashboard.html"><span class="nav-icon">D</span>Dashboard</a>
+        <a class="nav-link" data-view-link="members" href="members.html"><span class="nav-icon">M</span>Members</a>
+        <a class="nav-link" data-view-link="beneficiaries" href="beneficiaries.html"><span class="nav-icon">B</span>Beneficiaries</a>
+        <a class="nav-link" data-view-link="collections" href="collections.html"><span class="nav-icon">C</span>Collections</a>
+        <a class="nav-link" data-view-link="claims" href="claims.html"><span class="nav-icon">R</span>Claims CRC</a>
+        <a class="nav-link" data-view-link="packages" href="packages.html"><span class="nav-icon">P</span>Packages</a>
+        <a class="nav-link" data-view-link="package-requests" href="package-requests.html"><span class="nav-icon">Q</span>Package Requests</a>
+        <a class="nav-link" data-view-link="assignments" href="assignments.html"><span class="nav-icon">T</span>Plan Assignment</a>
+        <a class="nav-link" data-view-link="employees" href="employees.html"><span class="nav-icon">E</span>Employees</a>
+        <a class="nav-link" data-view-link="po" href="po.html"><span class="nav-icon">O</span>Purchase Orders</a>
+        <a class="nav-link" data-view-link="master-data" href="master-data.html"><span class="nav-icon">A</span>Master Data</a>
+        <a class="nav-link" data-view-link="pds" href="pds.html"><span class="nav-icon">P</span>My Account</a>
+      </nav>
+
+      <div class="sidebar-footer">
+        Standalone beneficiaries module matching the legacy grid and form workflow.
+      </div>
+    </aside>
+
+    <div class="main-shell">
+      <header class="topbar">
+        <div class="topbar-title">
+          <button class="icon-btn menu-toggle" data-menu-toggle type="button">Menu</button>
+          <h2>Beneficiaries</h2>
+          <p>Search, add, update, and review beneficiary records on their own screen.</p>
+        </div>
+        <div class="topbar-actions">
+          <span class="status-pill" data-panel-state="beneficiaries-status">Loading beneficiaries...</span>
+          <a class="ghost-btn" href="members.html">Open Members</a>
+          <button class="ghost-btn" type="button" id="printBeneficiariesButton">Print Preview</button>
+        </div>
+      </header>
+
+      <main class="page">
+        <section class="page-grid beneficiaries-stats">
+          <article class="panel stat-card">
+            <div class="metric-row"><div><span>Total Beneficiaries</span><strong data-summary-value="total_beneficiaries">--</strong></div><span class="metric-badge">All</span></div>
+            <small>Every beneficiary record in tbl_beneficiaries</small>
+          </article>
+          <article class="panel stat-card">
+            <div class="metric-row"><div><span>Member Count</span><strong data-summary-value="member_count">--</strong></div><span class="metric-badge">Members</span></div>
+            <small>Distinct members with at least one beneficiary</small>
+          </article>
+          <article class="panel stat-card">
+            <div class="metric-row"><div><span>Categorized</span><strong data-summary-value="categorized_beneficiaries">--</strong></div><span class="metric-badge">Tagged</span></div>
+            <small>Beneficiaries with a defined relationship</small>
+          </article>
+        </section>
+
+        <section class="panel" style="margin-top: 1.25rem;">
+          <div class="panel-header">
+            <h3>Beneficiary Controls</h3>
+            <p>Mirror the old module with a standalone list, filters, and a detail form.</p>
+          </div>
+          <div class="detail-card">
+            <div class="member-toolbar">
+              <div class="member-search">
+                <label for="beneficiarySearchInput">Search beneficiaries</label>
+                <input class="auth-input" id="beneficiarySearchInput" type="search" placeholder="Name, relationship, contact, or beneficiary ID" />
+              </div>
+              <div class="member-search">
+                <label for="beneficiaryMemberInput">Member ID</label>
+                <input class="auth-input" id="beneficiaryMemberInput" type="text" placeholder="Filter by member ID" />
+              </div>
+              <div class="auth-actions">
+                <button class="primary-btn" type="button" id="beneficiaryAddButton">Add Beneficiary</button>
+                <button class="ghost-btn" type="button" id="beneficiaryUpdateButton">Update Selected</button>
+                <button class="ghost-btn" type="button" id="beneficiaryRefreshButton">Refresh Grid</button>
+              </div>
+            </div>
+            <div class="auth-help">This is the standalone beneficiary process the old app exposed as its own module.</div>
+          </div>
+        </section>
+
+        <section class="panel" style="margin-top: 1.25rem;">
+          <div class="panel-header">
+            <h3>Beneficiaries Grid</h3>
+            <p>Click a row to view/edit its details, or use "Add Beneficiary".</p>
+          </div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Member</th>
+                  <th>First Name</th>
+                  <th>Middle Name</th>
+                  <th>Last Name</th>
+                  <th>Suffix</th>
+                  <th>Age</th>
+                  <th>Relationship</th>
+                  <th>Contact</th>
+                </tr>
+              </thead>
+              <tbody id="beneficiaries-grid-body"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- Detail + add/update form — shown in a modal so the grid owns the full width. -->
+        <div id="beneficiaryPanelHolder" hidden>
+          <div id="beneficiaryDetailPanel">
+            <div class="detail-card">
+              <div class="detail-head">
+                <div>
+                  <h3 id="beneficiary-detail-title">Select a beneficiary</h3>
+                  <p id="beneficiary-detail-meta">Record summary</p>
+                </div>
+                <span class="avatar" id="beneficiary-detail-avatar">BE</span>
+              </div>
+              <div class="field-list">
+                <div class="field-row"><span>Beneficiary ID</span><strong data-beneficiary-field="nbeneficiaries_id">--</strong></div>
+                <div class="field-row"><span>Member</span><strong data-beneficiary-field="member_name">--</strong></div>
+                <div class="field-row"><span>Age Indicator</span><strong data-beneficiary-field="cben_ageindicator">--</strong></div>
+                <div class="field-row"><span>Relationship</span><strong data-beneficiary-field="cben_relationship">--</strong></div>
+                <div class="field-row"><span>Contact</span><strong data-beneficiary-field="cben_contact">--</strong></div>
+              </div>
+            </div>
+
+            <div class="panel-header" style="border-top: 1px solid var(--shell-border);">
+              <h3>Add or Update Beneficiary</h3>
+              <p>Legacy create/update flow.</p>
+            </div>
+            <div class="detail-card">
+              <form class="member-form" id="beneficiaryForm">
+                <div class="grid-2">
+                  <div class="auth-field"><label for="beneficiaryFormId">Beneficiary ID</label><input class="auth-input" id="beneficiaryFormId" type="text" placeholder="Auto or manual ID" /></div>
+                  <div class="auth-field"><label for="beneficiaryFormMemberId">Member ID</label><input class="auth-input" id="beneficiaryFormMemberId" type="text" placeholder="Member ID" /></div>
+                  <div class="auth-field"><label for="beneficiaryFormFirstName">First Name</label><input class="auth-input" id="beneficiaryFormFirstName" type="text" placeholder="First name" /></div>
+                  <div class="auth-field"><label for="beneficiaryFormMiddleName">Middle Name</label><input class="auth-input" id="beneficiaryFormMiddleName" type="text" placeholder="Middle name" /></div>
+                  <div class="auth-field"><label for="beneficiaryFormLastName">Last Name</label><input class="auth-input" id="beneficiaryFormLastName" type="text" placeholder="Last name" /></div>
+                  <div class="auth-field"><label for="beneficiaryFormSuffix">Suffix</label><input class="auth-input" id="beneficiaryFormSuffix" type="text" placeholder="Suffix" /></div>
+                  <div class="auth-field"><label for="beneficiaryFormAge">Age</label><input class="auth-input" id="beneficiaryFormAge" type="number" min="0" step="1" placeholder="Age" /></div>
+                  <div class="auth-field"><label for="beneficiaryFormRelationship">Relationship</label><input class="auth-input" id="beneficiaryFormRelationship" type="text" placeholder="Relationship to member" /></div>
+                  <div class="auth-field"><label for="beneficiaryFormContact">Contact</label><input class="auth-input" id="beneficiaryFormContact" type="text" placeholder="Contact number" /></div>
+                  <div class="auth-field"><label for="beneficiaryFormAgeIndicator">Age Indicator</label><input class="auth-input" id="beneficiaryFormAgeIndicator" type="text" placeholder="Age indicator" /></div>
+                </div>
+                <div class="auth-actions">
+                  <button class="primary-btn" type="submit">Save Beneficiary</button>
+                  <button class="ghost-btn" type="button" id="beneficiaryClearButton">Clear</button>
+                </div>
+                <p class="auth-help">Saving writes directly to tbl_beneficiaries so the module stands on its own.</p>
+              </form>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script src="../assets/common.js"></script>
+  <script src="../assets/beneficiaries.js"></script>
+</body>
+</html>

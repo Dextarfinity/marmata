@@ -1,0 +1,7 @@
+{
+  "name": "MARMATA",
+  "type": "custom",
+  "integrations": {
+    "capacitor": {}
+  }
+}

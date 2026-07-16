@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:8000 http://localhost:8000 http: https:; img-src 'self' data:;" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MARMATA Plan Assignment</title>
+  <link rel="stylesheet" href="../assets/system.css" />
+</head>
+<body data-view="assignments">
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">MM</div>
+        <div class="brand-copy">
+          <h1>MAR MATA II</h1>
+          <p>Lay Away System</p>
+        </div>
+      </div>
+      <nav class="sidebar-nav">
+        <div class="nav-section">Main Navigation</div>
+        <a class="nav-link" data-view-link="dashboard" href="dashboard.html"><span class="nav-icon">D</span>Dashboard</a>
+        <a class="nav-link" data-view-link="members" href="members.html"><span class="nav-icon">M</span>Members</a>
+        <a class="nav-link" data-view-link="beneficiaries" href="beneficiaries.html"><span class="nav-icon">B</span>Beneficiaries</a>
+        <a class="nav-link" data-view-link="collections" href="collections.html"><span class="nav-icon">C</span>Collections</a>
+        <a class="nav-link" data-view-link="claims" href="claims.html"><span class="nav-icon">R</span>Claims CRC</a>
+        <a class="nav-link" data-view-link="packages" href="packages.html"><span class="nav-icon">P</span>Packages</a>
+        <a class="nav-link" data-view-link="package-requests" href="package-requests.html"><span class="nav-icon">Q</span>Package Requests</a>
+        <a class="nav-link" data-view-link="assignments" href="assignments.html"><span class="nav-icon">T</span>Plan Assignment</a>
+        <a class="nav-link" data-view-link="employees" href="employees.html"><span class="nav-icon">E</span>Employees</a>
+        <a class="nav-link" data-view-link="po" href="po.html"><span class="nav-icon">O</span>Purchase Orders</a>
+        <a class="nav-link" data-view-link="master-data" href="master-data.html"><span class="nav-icon">A</span>Master Data</a>
+        <a class="nav-link" data-view-link="pds" href="pds.html"><span class="nav-icon">P</span>My Account</a>
+      </nav>
+      <div class="sidebar-footer">Transfer a member's plan to another member — assigned (deceased) or transferrable (living).</div>
+    </aside>
+
+    <div class="main-shell">
+      <header class="topbar">
+        <div class="topbar-title">
+          <button class="icon-btn menu-toggle" data-menu-toggle type="button">Menu</button>
+          <h2>Plan Assignment</h2>
+          <p>Transfer a plan from one member to another and track its status.</p>
+        </div>
+        <div class="topbar-actions">
+          <span class="status-pill" data-panel-state="assignments">Loading...</span>
+        </div>
+      </header>
+
+      <main class="page">
+        <section class="page-grid three-up">
+          <article class="stat-card"><h3>Total Transfers</h3><strong data-summary-value="total">--</strong></article>
+          <article class="stat-card"><h3>Assigned (deceased)</h3><strong data-summary-value="assigned">--</strong></article>
+          <article class="stat-card"><h3>Transferrable (living)</h3><strong data-summary-value="transferrable">--</strong></article>
+        </section>
+
+        <section class="panel" style="margin-top: 1.25rem;">
+          <div class="panel-header">
+            <h3>New Plan Transfer</h3>
+            <p>Pick the member who owns the plan and the member it should go to.</p>
+          </div>
+          <div class="detail-card">
+            <form class="member-form" id="assignmentForm">
+              <div class="grid-2">
+                <div class="auth-field"><label for="assignSourceId">Source member (owns the plan)</label><input class="auth-input" id="assignSourceId" type="text" placeholder="Member ID" /></div>
+                <div class="auth-field"><label for="assignTargetId">Target member (receives the plan)</label><input class="auth-input" id="assignTargetId" type="text" placeholder="Member ID" /></div>
+                <div class="auth-field">
+                  <label for="assignTargetStatus">Target member is</label>
+                  <select class="auth-input" id="assignTargetStatus">
+                    <option value="alive">Alive — transfer the plan for their use (transferrable)</option>
+                    <option value="deceased">Deceased — use the plan for them (assigned)</option>
+                  </select>
+                </div>
+                <div class="auth-field">
+                  <label>Resulting status</label>
+                  <div class="auth-input" style="display:flex;align-items:center;"><span class="assign-status-tag assign-status-transferrable" id="assignStatusPreview">transferrable</span></div>
+                </div>
+              </div>
+              <div class="auth-help" id="assignSourceInfo" style="display:none;"></div>
+              <div class="auth-field"><label for="assignRemarks">Remarks</label><textarea class="auth-input" id="assignRemarks" rows="2" placeholder="Optional notes about this transfer"></textarea></div>
+              <div class="auth-actions">
+                <button class="primary-btn" type="submit" id="assignSaveButton">Save Transfer</button>
+                <button class="ghost-btn" type="button" id="assignClearButton">Clear</button>
+              </div>
+              <p class="auth-help">Assigned = the receiving member is deceased and the plan is used for them. Transferrable = the receiving member is alive and the plan moves to them.</p>
+            </form>
+          </div>
+        </section>
+
+        <section class="panel" style="margin-top: 1.25rem;">
+          <div class="panel-header">
+            <h3>Plan Transfers</h3>
+            <p>All recorded transfers with their status.</p>
+          </div>
+          <div class="member-search" style="padding: 0 1.1rem;">
+            <label for="assignSearch">Search</label>
+            <input class="auth-input" id="assignSearch" type="search" placeholder="Member name, ID, or status" />
+          </div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Source Member</th>
+                  <th>Plan Moved</th>
+                  <th>Target Member</th>
+                  <th>Status</th>
+                  <th>Payments</th>
+                  <th>Date</th>
+                </tr>
+              </thead>
+              <tbody id="assignments-grid-body"></tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script src="../assets/common.js"></script>
+  <script src="../assets/assignments.js"></script>
+</body>
+</html>

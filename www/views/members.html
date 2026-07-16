@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:8000 http://localhost:8000 http: https:; img-src 'self' data:;" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MARMATA Members</title>
+  <link rel="stylesheet" href="../assets/system.css" />
+</head>
+<body data-view="members">
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">MM</div>
+        <div class="brand-copy">
+          <h1>MAR MATA II</h1>
+          <p>Lay Away System</p>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav">
+        <div class="nav-section">Main Navigation</div>
+        <a class="nav-link" data-view-link="dashboard" href="dashboard.html"><span class="nav-icon">D</span>Dashboard</a>
+        <a class="nav-link" data-view-link="members" href="members.html"><span class="nav-icon">M</span>Members</a>
+        <a class="nav-link" data-view-link="beneficiaries" href="beneficiaries.html"><span class="nav-icon">B</span>Beneficiaries</a>
+        <a class="nav-link" data-view-link="collections" href="collections.html"><span class="nav-icon">C</span>Collections</a>
+        <a class="nav-link" data-view-link="claims" href="claims.html"><span class="nav-icon">R</span>Claims CRC</a>
+        <a class="nav-link" data-view-link="packages" href="packages.html"><span class="nav-icon">P</span>Packages</a>
+        <a class="nav-link" data-view-link="package-requests" href="package-requests.html"><span class="nav-icon">Q</span>Package Requests</a>
+        <a class="nav-link" data-view-link="assignments" href="assignments.html"><span class="nav-icon">T</span>Plan Assignment</a>
+        <a class="nav-link" data-view-link="employees" href="employees.html"><span class="nav-icon">E</span>Employees</a>
+        <a class="nav-link" data-view-link="po" href="po.html"><span class="nav-icon">O</span>Purchase Orders</a>
+        <a class="nav-link" data-view-link="master-data" href="master-data.html"><span class="nav-icon">A</span>Master Data</a>
+        <a class="nav-link" data-view-link="pds" href="pds.html"><span class="nav-icon">P</span>My Account</a>
+      </nav>
+
+      <div class="sidebar-footer">
+        Members view mirrors the old grid and detail flow from the legacy system.
+      </div>
+    </aside>
+
+    <div class="main-shell">
+      <header class="topbar">
+        <div class="topbar-title">
+          <button class="icon-btn menu-toggle" data-menu-toggle type="button">Menu</button>
+          <h2>Members Workflow</h2>
+          <p>Add, search, update, and drill into beneficiary or collection history.</p>
+        </div>
+        <div class="topbar-actions">
+          <span class="status-pill" data-panel-state="members-list">Loading members...</span>
+          <a class="ghost-btn" href="member-login.html">Member Login</a>
+          <a class="primary-btn" href="employee-login.html">Employee Login</a>
+        </div>
+      </header>
+
+      <main class="page">
+        <section class="panel">
+          <div class="panel-header">
+            <h3>Member Search and Actions</h3>
+            <p>Mirrors the old grid-first flow with quick add and update entry points.</p>
+          </div>
+          <div class="detail-card">
+            <div class="member-toolbar">
+              <div class="member-search">
+                <label for="memberSearchInput">Search members</label>
+                <input class="auth-input" id="memberSearchInput" type="search" placeholder="Search by name, ID, package, or status" />
+              </div>
+              <div class="auth-actions">
+                <button class="primary-btn" type="button" id="memberAddButton" data-requires-permission="Add Member">Add Member</button>
+                <button class="ghost-btn" type="button" id="memberUpdateButton">Update Selected</button>
+                <button class="ghost-btn" type="button" id="memberRefreshButton">Refresh Grid</button>
+              </div>
+            </div>
+            <div class="auth-help">The old system mixed search, add, and update from the same member module. This page does the same at the workflow level.</div>
+          </div>
+        </section>
+
+        <div id="memberFormHolder" hidden>
+        <section class="panel" id="memberFormPanel">
+          <div class="panel-header">
+            <h3 id="memberFormTitle">Add Member</h3>
+            <p>Create a new member or edit the selected record. Fields marked * are required.</p>
+          </div>
+          <div class="detail-card">
+            <form class="member-form" id="memberForm">
+              <input type="hidden" id="memberFormId" />
+
+              <div class="member-history-divider" style="margin: 0;">Personal Information</div>
+              <div class="grid-2">
+                <div class="auth-field"><label for="memberFormFirstName">First Name *</label><input class="auth-input" id="memberFormFirstName" type="text" required placeholder="First name" /></div>
+                <div class="auth-field"><label for="memberFormMiddleName">Middle Name</label><input class="auth-input" id="memberFormMiddleName" type="text" placeholder="Middle name" /></div>
+                <div class="auth-field"><label for="memberFormLastName">Last Name *</label><input class="auth-input" id="memberFormLastName" type="text" required placeholder="Last name" /></div>
+                <div class="auth-field"><label for="memberFormSuffix">Suffix</label><input class="auth-input" id="memberFormSuffix" type="text" placeholder="Jr., Sr., III" /></div>
+                <div class="auth-field">
+                  <label for="memberFormGender">Sex *</label>
+                  <select class="auth-input" id="memberFormGender" required>
+                    <option value="">Select...</option>
+                    <option value="Male">Male</option>
+                    <option value="Female">Female</option>
+                  </select>
+                </div>
+                <div class="auth-field">
+                  <label for="memberFormCivilStatus">Civil Status *</label>
+                  <select class="auth-input" id="memberFormCivilStatus" required>
+                    <option value="">Select...</option>
+                    <option value="Single">Single</option>
+                    <option value="Married">Married</option>
+                    <option value="Widowed">Widowed</option>
+                    <option value="Separated">Separated</option>
+                    <option value="Divorced">Divorced</option>
+                  </select>
+                </div>
+                <div class="auth-field"><label for="memberFormBirthdate">Birth Date *</label><input class="auth-input" id="memberFormBirthdate" type="date" required /></div>
+                <div class="auth-field"><label for="memberFormPlaceOfBirth">Place of Birth</label><input class="auth-input" id="memberFormPlaceOfBirth" type="text" placeholder="Place of birth" /></div>
+                <div class="auth-field"><label for="memberFormHeight">Height</label><input class="auth-input" id="memberFormHeight" type="text" placeholder="e.g. 165cm" /></div>
+                <div class="auth-field"><label for="memberFormWeight">Weight</label><input class="auth-input" id="memberFormWeight" type="text" placeholder="e.g. 60kg" /></div>
+              </div>
+
+              <div class="member-history-divider" style="margin: 0;">Contact Number</div>
+              <div class="grid-2">
+                <div class="auth-field"><label for="memberFormContact">Contact No. 1</label><input class="auth-input" id="memberFormContact" type="text" placeholder="Primary contact" /></div>
+                <div class="auth-field"><label for="memberFormContact2">Contact No. 2</label><input class="auth-input" id="memberFormContact2" type="text" placeholder="Alternate contact" /></div>
+              </div>
+
+              <div class="member-history-divider" style="margin: 0;">Permanent Address</div>
+              <div class="grid-2">
+                <div class="auth-field"><label for="memberFormHouseBlock">House / Block No.</label><input class="auth-input" id="memberFormHouseBlock" type="text" placeholder="House / block number" /></div>
+                <div class="auth-field"><label for="memberFormStreet">Street</label><input class="auth-input" id="memberFormStreet" type="text" placeholder="Street" /></div>
+                <div class="auth-field"><label for="memberFormSubVillage">Sub Village</label><input class="auth-input" id="memberFormSubVillage" type="text" placeholder="Sub village" /></div>
+                <div class="auth-field"><label for="memberFormBrgy">Barangay *</label><input class="auth-input" id="memberFormBrgy" type="text" required placeholder="Barangay" /></div>
+                <div class="auth-field"><label for="memberFormCity">City *</label><input class="auth-input" id="memberFormCity" type="text" required placeholder="City" /></div>
+                <div class="auth-field"><label for="memberFormProvince">Province *</label><input class="auth-input" id="memberFormProvince" type="text" required placeholder="Province" /></div>
+                <div class="auth-field"><label for="memberFormZipcode">Zip Code *</label><input class="auth-input" id="memberFormZipcode" type="text" required placeholder="Zip code" /></div>
+              </div>
+
+              <div class="member-history-divider" style="margin: 0;">Membership &amp; Package</div>
+              <div class="grid-2">
+                <div class="auth-field">
+                  <label for="memberFormPackage">Package</label>
+                  <select class="auth-input" id="memberFormPackage">
+                    <option value="">Select package...</option>
+                  </select>
+                </div>
+                <div class="auth-field">
+                  <label for="memberFormModePayment">Mode of Payment</label>
+                  <select class="auth-input" id="memberFormModePayment">
+                    <option value="">Select...</option>
+                    <option value="Monthly">Monthly</option>
+                    <option value="Quarterly">Quarterly</option>
+                    <option value="Annual">Annual</option>
+                  </select>
+                </div>
+                <div class="auth-field"><label for="memberFormMembershipDate">Membership Date</label><input class="auth-input" id="memberFormMembershipDate" type="date" /></div>
+                <div class="auth-field"><label for="memberFormCommission">Office Commission (%)</label><input class="auth-input" id="memberFormCommission" type="number" min="0" max="100" step="0.01" placeholder="Type any % — e.g. 5, 10, 30" /></div>
+                <div class="auth-field">
+                  <label for="memberFormStatus">Status</label>
+                  <select class="auth-input" id="memberFormStatus">
+                    <option value="">Select...</option>
+                    <option value="Unrendered">Unrendered</option>
+                    <option value="Rendered">Rendered</option>
+                    <option value="Fully Paid">Fully Paid</option>
+                    <option value="Cancelled">Cancelled</option>
+                  </select>
+                </div>
+                <div class="auth-field">
+                  <label for="memberFormMembershipType">Membership</label>
+                  <select class="auth-input" id="memberFormMembershipType">
+                    <option value="new">New Member</option>
+                    <option value="old">Old Member</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="auth-actions">
+                <button class="primary-btn" type="submit" id="memberSaveButton">Save Member</button>
+                <button class="ghost-btn" type="button" id="memberClearButton">Clear / New</button>
+                <button class="ghost-btn" type="button" id="memberUpdateStatusButton" data-requires-permission="Update Member">Update Status Only</button>
+                <button class="ghost-btn" type="button" id="memberCoverageButton">Certificate of Coverage</button>
+                <button class="ghost-btn" type="button" id="memberFullPaymentButton">Certificate of Full Payment</button>
+                <button class="ghost-btn" type="button" id="memberPrintButton">Print Preview</button>
+              </div>
+              <p class="auth-help" id="memberFormFeedback">Saving writes directly to tbl_member. Choose "Clear / New" to start a fresh record, or click a row's Edit button to load one for update.</p>
+            </form>
+          </div>
+        </section>
+        </div>
+
+        <section class="panel" style="margin-top: 1.25rem;">
+            <div class="panel-header">
+              <h3>Members Grid</h3>
+              <p>Click a row to view its record, or use the row's Edit button.</p>
+            </div>
+            <div class="table-wrap">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Member Name</th>
+                    <th>Gender</th>
+                    <th>Civil Status</th>
+                    <th>Package</th>
+                    <th>Membership Date</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="members-grid-body"></tbody>
+              </table>
+            </div>
+        </section>
+
+        <div id="memberDetailHolder" hidden>
+          <div id="memberDetailPanel">
+            <div class="detail-card">
+              <div class="detail-head">
+                <div>
+                  <h3 id="member-detail-name">Select a member</h3>
+                  <p id="member-detail-role">Record summary</p>
+                </div>
+                <span class="avatar" id="member-detail-avatar">MM</span>
+              </div>
+              <div class="auth-actions" style="margin-top:0.5rem;">
+                <span class="assign-status-tag" id="member-account-status">--</span>
+                <button class="primary-btn" type="button" id="memberAccountStatementButton">Print Account Statement &amp; Details</button>
+                <button class="ghost-btn" type="button" id="memberMarkDeceasedButton" data-requires-permission="Update Member">Mark as Deceased (Rendered)</button>
+              </div>
+              <table class="table member-history-table">
+                <tbody>
+                  <tr>
+                    <td colspan="3"><h1 class="member-history-title">MAR MATA FUNERAL LAYAWAY</h1></td>
+                  </tr>
+                  <tr>
+                    <td colspan="3"><h3 class="member-history-subtitle">PAYMENT HISTORY</h3></td>
+                  </tr>
+                  <tr>
+                    <td colspan="1">MEMBER</td>
+                    <td colspan="2"><strong data-field="member-membership-date">--</strong></td>
+                  </tr>
+                  <tr>
+                    <td colspan="3" class="member-history-divider">Personal Information</td>
+                  </tr>
+                  <tr>
+                    <td>First Name :</td>
+                    <td data-field="member-first-name">--</td>
+                    <td data-field="member-suffix">--</td>
+                  </tr>
+                  <tr>
+                    <td>Middle Name :</td>
+                    <td data-field="member-middle-name">--</td>
+                    <td></td>
+                  </tr>
+                  <tr>
+                    <td>Last Name :</td>
+                    <td data-field="member-last-name">--</td>
+                    <td></td>
+                  </tr>
+                  <tr>
+                    <td>Sex :</td>
+                    <td data-field="member-gender">--</td>
+                    <td data-field="member-age">--</td>
+                  </tr>
+                  <tr>
+                    <td>Civil Status :</td>
+                    <td data-field="member-civil-status">--</td>
+                    <td data-field="member-birthdate">--</td>
+                  </tr>
+                  <tr>
+                    <td>Place of Birth :</td>
+                    <td data-field="member-place-of-birth">--</td>
+                    <td></td>
+                  </tr>
+                  <tr>
+                    <td>Height :</td>
+                    <td data-field="member-height">--</td>
+                    <td data-field="member-weight">--</td>
+                  </tr>
+                  <tr>
+                    <td colspan="3" class="member-history-divider">Permanent Address</td>
+                  </tr>
+                  <tr>
+                    <td>House block number :</td>
+                    <td data-field="member-house-block">--</td>
+                    <td data-field="member-street">--</td>
+                  </tr>
+                  <tr>
+                    <td>Sub Village :</td>
+                    <td data-field="member-sub-village">--</td>
+                    <td data-field="member-brgy">--</td>
+                  </tr>
+                  <tr>
+                    <td>City :</td>
+                    <td data-field="member-city">--</td>
+                    <td data-field="member-province">--</td>
+                  </tr>
+                  <tr>
+                    <td colspan="3" class="member-history-divider">Contact Number</td>
+                  </tr>
+                  <tr>
+                    <td>Contact No 1.</td>
+                    <td data-field="member-contact1">--</td>
+                    <td data-field="member-contact2">--</td>
+                  </tr>
+                  <tr>
+                    <td colspan="3" class="member-history-divider">Package Details</td>
+                  </tr>
+                  <tr>
+                    <td>Package Name</td>
+                    <td colspan="2" data-field="member-package">--</td>
+                  </tr>
+                  <tr>
+                    <td>Office Commission</td>
+                    <td colspan="2" data-field="member-commission">--</td>
+                  </tr>
+                  <tr>
+                    <td>Status</td>
+                    <td data-field="member-status">--</td>
+                    <td data-field="member-total-balance">--</td>
+                  </tr>
+                  <tr>
+                    <td>Membership</td>
+                    <td colspan="2" data-field="member-membership-type">--</td>
+                  </tr>
+                </tbody>
+              </table>
+              <div class="pds-note">If a member ID is present in the URL, the page loads that record directly, matching the old view screen flow.</div>
+            </div>
+            <div class="panel-header" style="border-top: 1px solid var(--shell-border);">
+              <h3>Beneficiary History</h3>
+              <p>Beneficiaries linked to this member.</p>
+            </div>
+            <div class="table-wrap">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Name</th>
+                    <th>Relationship</th>
+                    <th>Age</th>
+                    <th>Contact</th>
+                  </tr>
+                </thead>
+                <tbody id="beneficiaries-grid-body"></tbody>
+              </table>
+            </div>
+            <div class="panel-header" style="border-top: 1px solid var(--shell-border); display:flex; align-items:flex-start; justify-content:space-between; gap:1rem;">
+              <div>
+                <h3>Packages Owned</h3>
+                <p>A member can own multiple packages, each with its own status and payments.</p>
+              </div>
+              <button class="ghost-btn" type="button" id="memberAddPackageButton" data-requires-permission="Update Member">+ Add Package (Inquire)</button>
+            </div>
+            <div class="table-wrap">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>Package</th>
+                    <th>Status</th>
+                    <th>Contract Price</th>
+                    <th>Total Paid</th>
+                    <th>Balance</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="member-packages-grid-body"></tbody>
+              </table>
+            </div>
+            <div class="panel-header" style="border-top: 1px solid var(--shell-border); display:flex; align-items:flex-start; justify-content:space-between; gap:1rem;">
+              <div>
+                <h3>Payment Transaction</h3>
+                <p>Package, type, collector, OR number, amount, date, and status.</p>
+              </div>
+              <button class="ghost-btn" type="button" id="soaPrintButton">Print Preview</button>
+            </div>
+            <div class="table-wrap">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>OR No.</th>
+                    <th>Package</th>
+                    <th>Payment Type</th>
+                    <th>Amount</th>
+                    <th>Date</th>
+                    <th>Status</th>
+                    <th>Collector</th>
+                  </tr>
+                </thead>
+                <tbody id="member-collections-grid-body"></tbody>
+              </table>
+            </div>
+            <div class="panel-header" style="border-top: 1px solid var(--shell-border); display:flex; align-items:flex-start; justify-content:space-between; gap:1rem;">
+              <div>
+                <h3>PhilHealth Claims</h3>
+                <p>Health/PhilHealth claims linked to this member (Claims CRC module).</p>
+              </div>
+              <a class="ghost-btn" id="memberClaimsLink" href="claims.html">Open Claims CRC</a>
+            </div>
+            <div class="table-wrap">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>Series No.</th>
+                    <th>Patient</th>
+                    <th>Hospital</th>
+                    <th>Status</th>
+                    <th>Endorsed By</th>
+                  </tr>
+                </thead>
+                <tbody id="member-claims-grid-body"></tbody>
+              </table>
+            </div>
+            <div class="panel-header" style="border-top: 1px solid var(--shell-border);">
+              <h3>Beneficiary Drilldown</h3>
+              <p>Open the standalone beneficiaries page for this member.</p>
+            </div>
+            <div class="detail-card">
+            <div class="table-wrap">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Name</th>
+                    <th>Relationship</th>
+                    <th>Age</th>
+                    <th>Contact</th>
+                    <th>Open</th>
+                  </tr>
+                </thead>
+                <tbody id="beneficiaries-quick-grid-body"></tbody>
+              </table>
+            </div>
+          </div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script src="../assets/common.js"></script>
+  <script src="../assets/members.js"></script>
+</body>
+</html>

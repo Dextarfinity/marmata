@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:8000 http://localhost:8000 http: https:; img-src 'self' data:;" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MARMATA Member Portal</title>
+  <link rel="stylesheet" href="../assets/system.css" />
+</head>
+<body data-view="member-portal">
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">MM</div>
+        <div class="brand-copy">
+          <h1>MAR MATA II</h1>
+          <p>Member Portal</p>
+        </div>
+      </div>
+      <nav class="sidebar-nav">
+        <div class="nav-section">My Account</div>
+        <a class="nav-link" href="#notifications"><span class="nav-icon">N</span>Notifications</a>
+        <a class="nav-link" href="#profile"><span class="nav-icon">P</span>My Profile</a>
+        <a class="nav-link" href="#pds"><span class="nav-icon">D</span>My Personal Data Sheet</a>
+        <a class="nav-link" href="#contact"><span class="nav-icon">C</span>My Contact Details</a>
+        <a class="nav-link" href="#payments"><span class="nav-icon">$</span>Payment History</a>
+        <a class="nav-link" href="#claims"><span class="nav-icon">R</span>My Claims</a>
+        <a class="nav-link" href="#beneficiaries"><span class="nav-icon">B</span>My Beneficiaries</a>
+        <a class="nav-link" href="#requests"><span class="nav-icon">Q</span>My Package Requests</a>
+        <a class="nav-link" href="#packages"><span class="nav-icon">K</span>Packages</a>
+      </nav>
+      <div class="sidebar-footer">This portal shows only your own records. For changes, please contact a MAR-MATA employee.</div>
+    </aside>
+
+    <div class="main-shell">
+      <header class="topbar">
+        <div class="topbar-title">
+          <button class="icon-btn menu-toggle" data-menu-toggle type="button">Menu</button>
+          <h2>Welcome<span id="portal-welcome"></span></h2>
+          <p>Your membership, payments, beneficiaries, and available packages.</p>
+        </div>
+        <div class="topbar-actions">
+          <button class="ghost-btn" type="button" id="portalNotifBell" style="position:relative;" title="Notifications">
+            <span aria-hidden="true">🔔</span> Notifications
+            <span id="portalNotifBadge" hidden style="position:absolute;top:-6px;right:-6px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#dc2626;color:#fff;font-size:11px;line-height:18px;text-align:center;font-weight:700;">0</span>
+          </button>
+          <button class="primary-btn" type="button" id="portalAccountStatementButton">Account Statement &amp; Details</button>
+          <button class="ghost-btn" type="button" id="portalPrintSoaButton">Print my Statement of Account</button>
+          <span class="status-pill" data-panel-state="portal">Loading...</span>
+        </div>
+      </header>
+
+      <main class="page">
+        <section class="page-grid three-up">
+          <article class="stat-card"><h3>Status</h3><strong data-summary-value="mstatus">--</strong></article>
+          <article class="stat-card"><h3>Total Paid</h3><strong data-summary-value="mpaid">--</strong></article>
+          <article class="stat-card"><h3>Outstanding Balance</h3><strong data-summary-value="mbalance">--</strong></article>
+        </section>
+
+        <section class="panel" id="notifications" style="margin-top: 1.25rem;">
+          <div class="panel-header">
+            <h3>Notifications <span id="notifHeaderCount" class="assign-status-tag" style="background:#fee2e2;color:#991b1b;" hidden></span></h3>
+            <p>Updates on your payments, package inquiries, and package status.</p>
+          </div>
+          <div class="detail-card">
+            <div class="auth-actions" style="justify-content:flex-end;">
+              <button class="ghost-btn" type="button" id="notifMarkAllButton">Mark all as read</button>
+              <button class="ghost-btn" type="button" id="notifRefreshButton">Refresh</button>
+            </div>
+            <div id="portal-notifications-list" style="margin-top:0.5rem;"></div>
+          </div>
+        </section>
+
+        <section class="panel" id="community" style="margin-top: 1.25rem;">
+          <div class="panel-header"><h3>MAR-MATA Community</h3><p>How our membership is growing across the whole system.</p></div>
+          <div class="page-grid dashboard">
+            <article class="panel stat-card">
+              <div class="metric-row"><div><span>Total Members</span><strong data-summary-value="c_total_members">--</strong></div><span class="metric-badge">All-time</span></div>
+              <small>Everyone on record with MAR-MATA</small>
+            </article>
+            <article class="panel stat-card">
+              <div class="metric-row"><div><span>New This Week</span><strong data-summary-value="c_new_week">--</strong></div><span class="metric-badge">7 days</span></div>
+              <small>Members who joined in the last 7 days</small>
+            </article>
+            <article class="panel stat-card">
+              <div class="metric-row"><div><span>New This Month</span><strong data-summary-value="c_new_month">--</strong></div><span class="metric-badge">30 days</span></div>
+              <small>Members who joined in the last 30 days</small>
+            </article>
+            <article class="panel stat-card">
+              <div class="metric-row"><div><span>New This Year</span><strong data-summary-value="c_new_year">--</strong></div><span class="metric-badge">12 months</span></div>
+              <small>Members who joined in the last 12 months</small>
+            </article>
+          </div>
+        </section>
+
+        <section class="panel" id="profile" style="margin-top: 1.25rem;">
+          <div class="panel-header"><h3>My Profile</h3><p>Your registered personal and package details.</p></div>
+          <div class="detail-card">
+            <div class="detail-head">
+              <div><h3 id="portal-name">--</h3><p id="portal-sub">Member record</p></div>
+              <span class="avatar" id="portal-avatar">MM</span>
+            </div>
+            <div class="grid-2" style="margin-top: 1rem;">
+              <div class="field-row"><span>Member ID</span><strong data-field="p-id">--</strong></div>
+              <div class="field-row"><span>Gender</span><strong data-field="p-gender">--</strong></div>
+              <div class="field-row"><span>Civil Status</span><strong data-field="p-civil">--</strong></div>
+              <div class="field-row"><span>Birth Date</span><strong data-field="p-bday">--</strong></div>
+              <div class="field-row"><span>Contact</span><strong data-field="p-contact">--</strong></div>
+              <div class="field-row"><span>Address</span><strong data-field="p-address">--</strong></div>
+              <div class="field-row"><span>Package</span><strong data-field="p-package">--</strong></div>
+              <div class="field-row"><span>Membership Date</span><strong data-field="p-mdate">--</strong></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel" id="pds" style="margin-top: 1.25rem;">
+          <div class="panel-header">
+            <h3>My Personal Data Sheet (CS Form 212)</h3>
+            <p>Your complete Personal Data Sheet — the same four parts used for employees. Print it any time from <em>Account Statement &amp; Details</em>.</p>
+          </div>
+
+          <div class="detail-card">
+            <div class="panel-header" style="padding-top:0;"><h3>Part I · Personal Information</h3><p>Editable <strong>once a month</strong>. Contact number and address are updated below at any time.</p></div>
+            <form class="member-form" id="portalPdsForm">
+              <div class="grid-2">
+                <div class="auth-field"><label for="pd-gender">Gender</label>
+                  <select class="auth-input" id="pd-gender">
+                    <option value="">--</option><option value="Male">Male</option><option value="Female">Female</option>
+                  </select>
+                </div>
+                <div class="auth-field"><label for="pd-civil">Civil Status</label>
+                  <select class="auth-input" id="pd-civil">
+                    <option value="">--</option><option value="Single">Single</option><option value="Married">Married</option>
+                    <option value="Widowed">Widowed</option><option value="Separated">Separated</option><option value="Divorced">Divorced</option>
+                  </select>
+                </div>
+                <div class="auth-field"><label for="pd-bday">Birth Date</label><input class="auth-input" id="pd-bday" type="date" /></div>
+                <div class="auth-field"><label for="pd-pob">Place of Birth</label><input class="auth-input" id="pd-pob" type="text" /></div>
+                <div class="auth-field"><label for="pd-height">Height</label><input class="auth-input" id="pd-height" type="text" placeholder="e.g. 165 cm" /></div>
+                <div class="auth-field"><label for="pd-weight">Weight</label><input class="auth-input" id="pd-weight" type="text" placeholder="e.g. 60 kg" /></div>
+                <div class="auth-field"><label for="pd-citizenship">Citizenship</label><input class="auth-input" id="pd-citizenship" type="text" placeholder="e.g. Filipino" /></div>
+                <div class="auth-field"><label for="pd-bloodtype">Blood Type</label><input class="auth-input" id="pd-bloodtype" type="text" placeholder="e.g. O+" /></div>
+                <div class="auth-field"><label for="pd-gsis">GSIS No.</label><input class="auth-input" id="pd-gsis" type="text" /></div>
+                <div class="auth-field"><label for="pd-pagibig">Pag-IBIG No.</label><input class="auth-input" id="pd-pagibig" type="text" /></div>
+                <div class="auth-field"><label for="pd-philhealth">PhilHealth No.</label><input class="auth-input" id="pd-philhealth" type="text" /></div>
+                <div class="auth-field"><label for="pd-sss">SSS No.</label><input class="auth-input" id="pd-sss" type="text" /></div>
+                <div class="auth-field"><label for="pd-tin">TIN</label><input class="auth-input" id="pd-tin" type="text" /></div>
+              </div>
+              <div class="auth-actions">
+                <button class="primary-btn" type="submit" id="portalPdsSave">Save Part I</button>
+                <button class="ghost-btn" type="button" id="portalPdsReset">Reset</button>
+              </div>
+              <p class="auth-help" id="portalPdsFeedback">You may update Part I once a month.</p>
+            </form>
+          </div>
+
+          <div class="detail-card" style="margin-top:1rem;">
+            <div class="panel-header" style="padding-top:0;"><h3>Parts II–IV · PDS Records</h3><p>Add your family background, education, eligibility, work experience, and more — just like the employee PDS.</p></div>
+            <div class="member-toolbar">
+              <div class="member-search">
+                <label for="memberPdsSectionSelect">PDS Section</label>
+                <select class="auth-input" id="memberPdsSectionSelect">
+                  <optgroup label="Part II · Family Background">
+                    <option value="family">Family Background</option>
+                  </optgroup>
+                  <optgroup label="Part III · Educational Background">
+                    <option value="education">Educational Background</option>
+                  </optgroup>
+                  <optgroup label="Part IV · Eligibility, Work &amp; Other">
+                    <option value="eligibility">Civil Service Eligibility</option>
+                    <option value="work">Work Experience</option>
+                    <option value="voluntary">Voluntary Work</option>
+                    <option value="training">Training Programs</option>
+                    <option value="otherinfo">Other Information</option>
+                    <option value="references">Character References</option>
+                    <option value="govid">Government-Issued ID</option>
+                  </optgroup>
+                </select>
+              </div>
+              <div class="auth-actions">
+                <button class="primary-btn" type="button" id="memberPdsAddButton">Add Entry</button>
+                <button class="ghost-btn" type="button" id="memberPdsRefreshButton">Refresh</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="table">
+                <thead id="member-pds-section-head"></thead>
+                <tbody id="member-pds-section-body"></tbody>
+              </table>
+            </div>
+            <p class="auth-help" id="memberPdsSectionFeedback">Choose a PDS section, then add your entries.</p>
+          </div>
+        </section>
+
+        <section class="panel" id="contact" style="margin-top: 1.25rem;">
+          <div class="panel-header"><h3>My Contact Details</h3><p>You can update your own contact number and address here. Other changes require a MAR-MATA employee.</p></div>
+          <div class="detail-card">
+            <form class="member-form" id="portalContactForm">
+              <div class="grid-2">
+                <div class="auth-field"><label for="mc-contact1">Contact Number 1</label><input class="auth-input" id="mc-contact1" type="text" placeholder="Primary contact" /></div>
+                <div class="auth-field"><label for="mc-contact2">Contact Number 2</label><input class="auth-input" id="mc-contact2" type="text" placeholder="Alternate contact" /></div>
+                <div class="auth-field"><label for="mc-house">House / Block No.</label><input class="auth-input" id="mc-house" type="text" /></div>
+                <div class="auth-field"><label for="mc-street">Street</label><input class="auth-input" id="mc-street" type="text" /></div>
+                <div class="auth-field"><label for="mc-village">Subdivision / Village</label><input class="auth-input" id="mc-village" type="text" /></div>
+                <div class="auth-field"><label for="mc-brgy">Barangay</label><input class="auth-input" id="mc-brgy" type="text" /></div>
+                <div class="auth-field"><label for="mc-city">City / Municipality</label><input class="auth-input" id="mc-city" type="text" /></div>
+                <div class="auth-field"><label for="mc-province">Province</label><input class="auth-input" id="mc-province" type="text" /></div>
+              </div>
+              <div class="auth-actions">
+                <button class="primary-btn" type="submit">Save My Contact Details</button>
+                <button class="ghost-btn" type="button" id="portalContactReset">Reset</button>
+              </div>
+              <p class="auth-help" id="portalContactFeedback">Only your contact number and address can be changed from here.</p>
+            </form>
+          </div>
+        </section>
+
+        <section class="panel" id="payments" style="margin-top: 1.25rem;">
+          <div class="panel-header"><h3>Payment History</h3><p>Your official receipts on record.</p></div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>OR No.</th><th>Package</th><th>Amount</th><th>Date</th><th>Status</th><th>Collector</th></tr></thead>
+              <tbody id="portal-payments-body"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="panel" id="claims" style="margin-top: 1.25rem;">
+          <div class="panel-header"><h3>My Claims</h3><p>Your PhilHealth/health claims on record with the office.</p></div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>Series No.</th><th>Patient</th><th>Hospital</th><th>Status</th><th>Endorsed By</th></tr></thead>
+              <tbody id="portal-claims-body"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="panel" id="beneficiaries" style="margin-top: 1.25rem;">
+          <div class="panel-header"><h3>My Beneficiaries</h3><p>People linked to your membership.</p></div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>#</th><th>Name</th><th>Relationship</th><th>Age</th><th>Contact</th></tr></thead>
+              <tbody id="portal-beneficiaries-body"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="panel" id="requests" style="margin-top: 1.25rem;">
+          <div class="panel-header"><h3>My Package Inquiry Requests</h3><p>Requests you sent to the office. The office will call you to confirm before anything is finalized.</p></div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>#</th><th>Package</th><th>Preferred Payment</th><th>Status</th><th>Requested</th><th>Reviewed</th></tr></thead>
+              <tbody id="portal-requests-body"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="panel" id="packages" style="margin-top: 1.25rem;">
+          <div class="panel-header"><h3>Packages You Can Inquire</h3><p>Available layaway packages and their payment rates. Send an inquiry request and the office will call you to confirm.</p></div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>Package</th><th>Contract Price</th><th>Monthly</th><th>Quarterly</th><th>Annual</th><th>Action</th></tr></thead>
+              <tbody id="portal-packages-body"></tbody>
+            </table>
+          </div>
+          <p class="auth-help">Tap <strong>Request Inquiry</strong> to ask the office about a package. Your request is sent as <em>Pending</em> and the office will call you.</p>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script src="../assets/common.js"></script>
+  <script src="../assets/member-portal.js"></script>
+</body>
+</html>

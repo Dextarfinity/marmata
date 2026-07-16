@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:8000 http://localhost:8000 http: https:; img-src 'self' data:;" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MARMATA Employees</title>
+  <link rel="stylesheet" href="../assets/system.css" />
+</head>
+<body data-view="employees">
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">MM</div>
+        <div class="brand-copy">
+          <h1>MAR MATA II</h1>
+          <p>Lay Away System</p>
+        </div>
+      </div>
+      <nav class="sidebar-nav">
+        <div class="nav-section">Main Navigation</div>
+        <a class="nav-link" data-view-link="dashboard" href="dashboard.html"><span class="nav-icon">D</span>Dashboard</a>
+        <a class="nav-link" data-view-link="members" href="members.html"><span class="nav-icon">M</span>Members</a>
+        <a class="nav-link" data-view-link="beneficiaries" href="beneficiaries.html"><span class="nav-icon">B</span>Beneficiaries</a>
+        <a class="nav-link" data-view-link="collections" href="collections.html"><span class="nav-icon">C</span>Collections</a>
+        <a class="nav-link" data-view-link="claims" href="claims.html"><span class="nav-icon">R</span>Claims CRC</a>
+        <a class="nav-link" data-view-link="packages" href="packages.html"><span class="nav-icon">P</span>Packages</a>
+        <a class="nav-link" data-view-link="package-requests" href="package-requests.html"><span class="nav-icon">Q</span>Package Requests</a>
+        <a class="nav-link" data-view-link="assignments" href="assignments.html"><span class="nav-icon">T</span>Plan Assignment</a>
+        <a class="nav-link" data-view-link="employees" href="employees.html"><span class="nav-icon">E</span>Employees</a>
+        <a class="nav-link" data-view-link="po" href="po.html"><span class="nav-icon">O</span>Purchase Orders</a>
+        <a class="nav-link" data-view-link="master-data" href="master-data.html"><span class="nav-icon">A</span>Master Data</a>
+        <a class="nav-link" data-view-link="pds" href="pds.html"><span class="nav-icon">P</span>My Account</a>
+      </nav>
+      <div class="sidebar-footer">Employee accounts and agent commission reporting.</div>
+    </aside>
+
+    <div class="main-shell">
+      <header class="topbar">
+        <div class="topbar-title">
+          <button class="icon-btn menu-toggle" data-menu-toggle type="button">Menu</button>
+          <h2>Employee Management</h2>
+          <p>User accounts, positions, branches, and commission reporting.</p>
+        </div>
+        <div class="topbar-actions">
+          <span class="status-pill" data-panel-state="employees">Loading...</span>
+        </div>
+      </header>
+
+      <main class="page">
+        <section class="page-grid three-up">
+          <article class="stat-card"><h3>Total Employees</h3><strong data-summary-value="total_employees">--</strong></article>
+          <article class="stat-card"><h3>Active</h3><strong data-summary-value="active_employees">--</strong></article>
+          <article class="stat-card"><h3>Positions Used</h3><strong data-summary-value="distinct_positions">--</strong></article>
+        </section>
+
+        <section class="panel" style="margin-top: 1.25rem;">
+          <div class="panel-header">
+            <h3>Employee Accounts</h3>
+            <p>Search, add, and edit user accounts (mirrors the legacy Users Dashboard).</p>
+          </div>
+          <div class="detail-card">
+            <div class="member-toolbar">
+              <div class="member-search">
+                <label for="employeeSearchInput">Search employees</label>
+                <input class="auth-input" id="employeeSearchInput" type="search" placeholder="Name, username, or position" />
+              </div>
+              <div class="auth-actions">
+                <button class="primary-btn" type="button" id="employeeAddButton" data-requires-permission="Register User">+ Add Employee</button>
+                <button class="ghost-btn" type="button" id="employeeRefreshButton">Refresh</button>
+                <button class="ghost-btn" type="button" id="employeeExportButton">Export CSV</button>
+              </div>
+            </div>
+            <div class="table-wrap" style="margin-top: 1rem;">
+              <table class="table">
+                <thead><tr><th>ID</th><th>Username</th><th>Name</th><th>Position</th><th>Branch</th><th>Status</th><th>Actions</th></tr></thead>
+                <tbody id="employees-grid-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel" style="margin-top: 1.25rem;" data-view="employees">
+          <div class="panel-header">
+            <h3>Commission Report</h3>
+            <p>Per collector: Office Commission (from each member's office rate) and Agent Commission (the per-payment agent rate set in Collections).</p>
+          </div>
+          <div class="detail-card">
+            <div class="member-toolbar">
+              <div class="member-search"><label for="commissionFrom">From</label><input class="auth-input" id="commissionFrom" type="date" /></div>
+              <div class="member-search"><label for="commissionTo">To</label><input class="auth-input" id="commissionTo" type="date" /></div>
+              <div class="auth-actions">
+                <button class="primary-btn" type="button" id="commissionRunButton">Run Report</button>
+                <button class="ghost-btn" type="button" id="commissionExportButton">Export CSV</button>
+                <button class="ghost-btn" type="button" id="commissionPrintButton">Print Preview</button>
+              </div>
+            </div>
+            <div class="page-grid grid-4" style="margin-top: 1rem;">
+              <article class="stat-card"><h3>Receipts</h3><strong data-summary-value="c_receipts">--</strong></article>
+              <article class="stat-card"><h3>Total Collected</h3><strong data-summary-value="c_collected">--</strong></article>
+              <article class="stat-card"><h3>Office Commission</h3><strong data-summary-value="c_office_commission">--</strong></article>
+              <article class="stat-card"><h3>Agent Commission</h3><strong data-summary-value="c_agent_commission">--</strong></article>
+            </div>
+            <div class="table-wrap" style="margin-top: 1rem;">
+              <table class="table">
+                <thead><tr><th>Collector ID</th><th>Collector</th><th>Position</th><th>Receipts</th><th>Total Collected</th><th>Office Commission</th><th>Agent Commission</th></tr></thead>
+                <tbody id="commission-grid-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script src="../assets/common.js"></script>
+  <script src="../assets/employees.js"></script>
+</body>
+</html>

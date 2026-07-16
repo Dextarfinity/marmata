@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:8000 http://localhost:8000 http: https:; img-src 'self' data:;" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MARMATA Packages</title>
+  <link rel="stylesheet" href="../assets/system.css" />
+</head>
+<body data-view="packages">
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">MM</div>
+        <div class="brand-copy">
+          <h1>MAR MATA II</h1>
+          <p>Lay Away System</p>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav">
+        <div class="nav-section">Main Navigation</div>
+        <a class="nav-link" data-view-link="dashboard" href="dashboard.html"><span class="nav-icon">D</span>Dashboard</a>
+        <a class="nav-link" data-view-link="members" href="members.html"><span class="nav-icon">M</span>Members</a>
+        <a class="nav-link" data-view-link="beneficiaries" href="beneficiaries.html"><span class="nav-icon">B</span>Beneficiaries</a>
+        <a class="nav-link" data-view-link="collections" href="collections.html"><span class="nav-icon">C</span>Collections</a>
+        <a class="nav-link" data-view-link="claims" href="claims.html"><span class="nav-icon">R</span>Claims CRC</a>
+        <a class="nav-link active" data-view-link="packages" href="packages.html"><span class="nav-icon">P</span>Packages</a>
+        <a class="nav-link" data-view-link="package-requests" href="package-requests.html"><span class="nav-icon">Q</span>Package Requests</a>
+        <a class="nav-link" data-view-link="assignments" href="assignments.html"><span class="nav-icon">T</span>Plan Assignment</a>
+        <a class="nav-link" data-view-link="employees" href="employees.html"><span class="nav-icon">E</span>Employees</a>
+        <a class="nav-link" data-view-link="po" href="po.html"><span class="nav-icon">O</span>Purchase Orders</a>
+        <a class="nav-link" data-view-link="master-data" href="master-data.html"><span class="nav-icon">A</span>Master Data</a>
+        <a class="nav-link" data-view-link="pds" href="pds.html"><span class="nav-icon">P</span>My Account</a>
+      </nav>
+
+      <div class="sidebar-footer">
+        Package administration mirrors the legacy expandable package record flow.
+      </div>
+    </aside>
+
+    <div class="main-shell">
+      <header class="topbar">
+        <div class="topbar-title">
+          <button class="icon-btn menu-toggle" data-menu-toggle type="button">Menu</button>
+          <h2>Package Management</h2>
+          <p>Manage packages and the inclusions attached to each package record.</p>
+        </div>
+        <div class="topbar-actions">
+          <span class="status-pill" data-panel-state="packages-list">Loading packages...</span>
+          <a class="ghost-btn" href="landing.html">Landing</a>
+          <a class="primary-btn" href="dashboard.html">Dashboard</a>
+        </div>
+      </header>
+
+      <main class="page">
+        <section class="page-grid three-up">
+          <article class="panel stat-card">
+            <span>Total Packages</span>
+            <strong data-summary-value="total_packages">--</strong>
+            <small>Operational package records</small>
+          </article>
+          <article class="panel stat-card">
+            <span>Total Inclusions</span>
+            <strong data-summary-value="total_inclusions">--</strong>
+            <small>All package benefit rows</small>
+          </article>
+          <article class="panel stat-card">
+            <span>Categories</span>
+            <strong data-summary-value="total_categories">--</strong>
+            <small>Benefit groupings in the package catalog</small>
+          </article>
+        </section>
+
+        <section class="panel" style="margin-top: 1rem;">
+          <div class="panel-header">
+            <h3>Package Search and Actions</h3>
+            <p>Search the catalog, add a package, or jump to an existing record.</p>
+          </div>
+          <div class="detail-card">
+            <div class="member-toolbar">
+              <div class="member-search">
+                <label for="packageSearchInput">Search packages</label>
+                <input class="auth-input" id="packageSearchInput" type="search" placeholder="Package name, feature text, or benefit text" />
+              </div>
+              <div class="auth-actions">
+                <button class="primary-btn" type="button" id="packageAddButton" data-requires-permission="Add Package">Add Package</button>
+                <button class="ghost-btn" type="button" id="packageSaveButton" data-requires-permission="Update Package">Save Package</button>
+                <button class="ghost-btn" type="button" id="packageRefreshButton">Refresh Grid</button>
+                <button class="ghost-btn" type="button" id="packagePrintButton">Print Preview</button>
+              </div>
+            </div>
+            <div class="auth-help">The old app treated packages as expand-on-select operational records. This page keeps that pattern intact.</div>
+          </div>
+        </section>
+
+        <section class="panel" style="margin-top: 1rem;">
+            <div class="panel-header">
+              <h3>Packages Grid</h3>
+              <p>Click a package to load its detail and inclusion rows.</p>
+            </div>
+            <div class="table-wrap">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Package Name</th>
+                    <th>Price</th>
+                    <th>Monthly</th>
+                    <th>Quarterly</th>
+                    <th>Annual</th>
+                    <th>Inclusions</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="packages-grid-body"></tbody>
+              </table>
+            </div>
+        </section>
+
+        <div id="packagePanelHolder" hidden>
+          <div id="packagePanel">
+            <div class="panel-header">
+              <h3>Selected Package</h3>
+              <p>Package profile and amortization details.</p>
+            </div>
+            <div class="detail-card">
+              <div class="detail-head">
+                <div>
+                  <h3 id="package-detail-name">Select a package</h3>
+                  <p id="package-detail-meta">Record summary</p>
+                </div>
+                <span class="avatar" id="package-detail-avatar">PK</span>
+              </div>
+              <div class="field-list">
+                <div class="field-row"><span>Price</span><strong data-field="package-price">--</strong></div>
+                <div class="field-row"><span>Monthly</span><strong data-field="package-monthly">--</strong></div>
+                <div class="field-row"><span>Quarterly</span><strong data-field="package-quarterly">--</strong></div>
+                <div class="field-row"><span>Annual</span><strong data-field="package-annual">--</strong></div>
+                <div class="field-row"><span>Freebies</span><strong data-field="package-free">--</strong></div>
+                <div class="field-row"><span>Features</span><strong data-field="package-other-description">--</strong></div>
+                <div class="field-row"><span>Included Summary</span><strong data-field="package-inclusions">--</strong></div>
+                <div class="field-row"><span>Categories</span><strong data-field="package-categories">--</strong></div>
+              </div>
+            </div>
+            <div class="panel-header" style="border-top: 1px solid var(--shell-border);">
+              <h3>Package Inclusion History</h3>
+              <p>Expandable operational benefits grouped like the legacy package view.</p>
+            </div>
+            <div class="table-wrap">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Category</th>
+                    <th>Benefit</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="package-inclusions-grid-body"></tbody>
+              </table>
+            </div>
+            <div class="panel-header" style="border-top: 1px solid var(--shell-border);">
+              <h3>Package Form</h3>
+              <p>Add or update the selected package record.</p>
+            </div>
+            <div class="detail-card">
+              <form id="packageForm" class="member-form">
+                <div class="grid-2">
+                  <div class="auth-field"><label for="packageFormId">Package ID</label><input class="auth-input" id="packageFormId" type="text" placeholder="Auto or manual ID" readonly /></div>
+                  <div class="auth-field"><label for="packageFormName">Package Name</label><input class="auth-input" id="packageFormName" type="text" placeholder="Package name" /></div>
+                  <div class="auth-field"><label for="packageFormPrice">Price</label><input class="auth-input" id="packageFormPrice" type="number" min="0" step="0.01" placeholder="0.00" /></div>
+                  <div class="auth-field"><label for="packageFormMonthly">Monthly</label><input class="auth-input" id="packageFormMonthly" type="number" min="0" step="0.01" placeholder="0.00" /></div>
+                  <div class="auth-field"><label for="packageFormQuarterly">Quarterly</label><input class="auth-input" id="packageFormQuarterly" type="number" min="0" step="0.01" placeholder="0.00" /></div>
+                  <div class="auth-field"><label for="packageFormAnnual">Annual</label><input class="auth-input" id="packageFormAnnual" type="number" min="0" step="0.01" placeholder="0.00" /></div>
+                  <div class="auth-field"><label for="packageFormPic">Image Path</label><input class="auth-input" id="packageFormPic" type="text" placeholder="backend/web/..." /></div>
+                  <div class="auth-field"><label for="packageFormFree">Freebies</label><input class="auth-input" id="packageFormFree" type="text" placeholder="Optional freebies" /></div>
+                  <div class="auth-field" style="grid-column: 1 / -1;"><label for="packageFormDescription">Feature Description</label><textarea class="auth-input" id="packageFormDescription" rows="3" placeholder="Package feature description"></textarea></div>
+                  <div class="auth-field" style="grid-column: 1 / -1;"><label for="packageFormInclusions">Inclusions Summary</label><textarea class="auth-input" id="packageFormInclusions" rows="3" placeholder="Optional inclusion summary text"></textarea></div>
+                </div>
+              </form>
+            </div>
+            <div class="panel-header" style="border-top: 1px solid var(--shell-border);">
+              <h3>Inclusion Form</h3>
+              <p>Create or update a benefit row for the selected package.</p>
+            </div>
+            <div class="detail-card">
+              <form id="inclusionForm" class="member-form">
+                <div class="grid-2">
+                  <div class="auth-field"><label for="inclusionFormId">Inclusion ID</label><input class="auth-input" id="inclusionFormId" type="text" readonly placeholder="Auto" /></div>
+                  <div class="auth-field"><label for="inclusionFormCategory">Category</label>
+                    <input class="auth-input" id="inclusionFormCategory" list="inclusionCategoryOptions" placeholder="Select or type a category" autocomplete="off" />
+                    <datalist id="inclusionCategoryOptions"></datalist>
+                  </div>
+                  <div class="auth-field" style="grid-column: 1 / -1;"><label for="inclusionFormBenefits">Benefit</label><textarea class="auth-input" id="inclusionFormBenefits" rows="3" placeholder="Benefit description"></textarea></div>
+                </div>
+                <div class="auth-actions">
+                  <button class="primary-btn" type="submit">Save Inclusion</button>
+                  <button class="ghost-btn" type="button" id="inclusionClearButton">Clear</button>
+                </div>
+              </form>
+            </div>
+            <div class="panel-header" style="border-top: 1px solid var(--shell-border);">
+              <h3>Package Notes</h3>
+              <p>Operational cues and current record context.</p>
+            </div>
+            <div class="detail-card">
+              <div class="field-list">
+                <div class="field-row"><span>Selected Package</span><strong id="package-selected-note">None</strong></div>
+                <div class="field-row"><span>Selected Inclusion</span><strong id="inclusion-selected-note">None</strong></div>
+                <div class="field-row"><span>Status</span><strong data-panel-state="packages-detail">Ready</strong></div>
+              </div>
+              <p class="pds-note">Package and inclusion records can now be edited directly in the modern shell, matching the legacy workflow more closely.</p>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script src="../assets/common.js"></script>
+  <script src="../assets/packages.js"></script>
+</body>
+</html>
