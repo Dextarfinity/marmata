@@ -1,6 +1,11 @@
 # Secrets — never commit
 backend/.env
 .env
+# Ships the API base URL + app key into a release build
+www/assets/app-config.js
+# Cloudflare Tunnel credentials
+.cloudflared/
+*.pem
 
 # Python
 __pycache__/

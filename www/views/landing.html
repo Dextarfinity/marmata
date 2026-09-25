@@ -2,9 +2,10 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:8000 http://localhost:8000 http: https:; img-src 'self' data:;" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:8000 http://localhost:8000 http: https:; img-src 'self' data: https: http:;" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>MAR MATA II — Funeral Lay-Away & Services</title>
+  <title>Mata Memorial Chapel — Funeral Lay-Away & Services</title>
+  <link rel="icon" type="image/png" href="../assets/img/mata.png" />
   <link rel="stylesheet" href="../assets/system.css" />
 </head>
 <body class="entry-page landing-page" data-view="landing">
@@ -12,9 +13,9 @@
     <!-- ===================== Top bar ===================== -->
     <header class="lp-topbar">
       <a class="lp-brand" href="#home">
-        <div class="lp-brand-mark">MM</div>
+        <div class="lp-brand-mark"><img class="brand-logo" src="../assets/img/mata.png" alt="Mata Memorial Chapel" /></div>
         <div class="lp-brand-copy">
-          <strong>MAR MATA II</strong>
+          <strong>Mata Memorial Chapel</strong>
           <span>Funeral Lay-Away &amp; Services</span>
         </div>
       </a>
@@ -39,7 +40,7 @@
           <span class="lp-kicker">Trusted funeral pre-need since the community's earliest days</span>
           <h1>Peace of mind, planned ahead — for the families we serve.</h1>
           <p>
-            MAR MATA II is a family-owned funeral lay-away provider. We help families
+            Mata Memorial Chapel is a family-owned funeral lay-away provider. We help families
             prepare with dignity through affordable installment plans, complete service
             packages, and compassionate care — so that when the time comes, everything is
             already taken care of.
@@ -78,7 +79,7 @@
         <span class="lp-eyebrow">Who we are</span>
         <h2>A tradition of care, built on trust</h2>
         <p>
-          For generations, MAR MATA II has stood beside families during life's most
+          For generations, Mata Memorial Chapel has stood beside families during life's most
           difficult moments. What began as a small neighborhood funeral service has grown
           into a complete pre-need lay-away program — but our promise has never changed:
           serve every family with honesty, dignity, and respect.
@@ -167,51 +168,129 @@
       <div class="lp-section-head">
         <span class="lp-eyebrow">Registered &amp; compliant</span>
         <h2>Legitimacy you can verify</h2>
-        <p>MAR MATA II operates as a duly registered business in accordance with Philippine law.</p>
+        <p>Mata Memorial Chapel operates as a duly registered business in accordance with Philippine law.</p>
       </div>
-      <div class="lp-legal-grid">
-        <article class="lp-legal-card">
-          <div class="lp-legal-badge">DTI</div>
-          <h3>Department of Trade &amp; Industry</h3>
-          <p>Business Name Registration</p>
-          <span class="lp-legal-no">Reg. No. <em>—— (on file)</em></span>
-        </article>
-        <article class="lp-legal-card">
-          <div class="lp-legal-badge">BIR</div>
-          <h3>Bureau of Internal Revenue</h3>
-          <p>Taxpayer Registration &amp; Official Receipts</p>
-          <span class="lp-legal-no">TIN <em>—— (on file)</em></span>
-        </article>
-        <article class="lp-legal-card">
-          <div class="lp-legal-badge">SEC</div>
-          <h3>Securities &amp; Exchange Commission</h3>
-          <p>Company / Pre-Need Registration</p>
-          <span class="lp-legal-no">Reg. No. <em>—— (on file)</em></span>
-        </article>
-        <article class="lp-legal-card">
-          <div class="lp-legal-badge">LGU</div>
-          <h3>Mayor's / Business Permit</h3>
-          <p>Local Government Unit clearance</p>
-          <span class="lp-legal-no">Permit No. <em>—— (on file)</em></span>
-        </article>
+      <!-- Two registered businesses operate from R. Calo Street, both under the
+           same proprietor: the chapel (funeral services) and the lay-away arm
+           (pre-need plans, which this system administers). -->
+      <div id="legalityGroups">
+<div class="lp-cert-group">
+        <h3 class="lp-cert-group-title">Mata Memorial Chapel <span>Funeral parlor &amp; services</span></h3>
+        <div class="lp-legal-grid">
+          <article class="lp-legal-card lp-cert">
+            <button class="lp-cert-thumb" type="button" data-cert="../assets/img/certs/business-permit-mata-memorial.jpg" data-cert-title="Business Permit — Mata Memorial Chapel">
+              <img src="../assets/img/certs/business-permit-mata-memorial.jpg" alt="Business Permit No. 2025-15278 issued to Mata Memorial Chapel" loading="lazy" />
+            </button>
+            <div class="lp-legal-badge">LGU</div>
+            <h3>Mayor's Business Permit</h3>
+            <p>Funeral parlor &amp; services, coffin retail and manufacture — City of Butuan</p>
+            <span class="lp-legal-no">Permit No. <em>2025-15278</em></span>
+            <span class="lp-cert-valid">Issued 24 Apr 2025 · revised 27 Aug 2025</span>
+          </article>
+
+          <article class="lp-legal-card lp-cert">
+            <button class="lp-cert-thumb" type="button" data-cert="../assets/img/certs/fire-safety-mata-memorial.jpg" data-cert-title="Fire Safety Inspection Certificate — Mata Memorial Chapel">
+              <img src="../assets/img/certs/fire-safety-mata-memorial.jpg" alt="Fire Safety Inspection Certificate for Mata Memorial Chapel" loading="lazy" />
+            </button>
+            <div class="lp-legal-badge">BFP</div>
+            <h3>Fire Safety Inspection</h3>
+            <p>Bureau of Fire Protection — classified as Business Occupancy</p>
+            <span class="lp-legal-no">FSIC <em>R13-ADN-25-04-13,175</em></span>
+            <span class="lp-cert-valid">Issued 23 Apr 2025 · valid until 23 Apr 2026</span>
+          </article>
+
+          <article class="lp-legal-card lp-cert">
+            <button class="lp-cert-thumb" type="button" data-cert="../assets/img/certs/sanitary-permit-mata-memorial.jpg" data-cert-title="Sanitary Permit — Mata Memorial Chapel">
+              <img src="../assets/img/certs/sanitary-permit-mata-memorial.jpg" alt="Sanitary Permit issued to Mata Memorial Chapel" loading="lazy" />
+            </button>
+            <div class="lp-legal-badge">CHO</div>
+            <h3>Sanitary Permit</h3>
+            <p>City Health Office — to operate a funeral parlor / funeral services</p>
+            <span class="lp-legal-no">Permit No. <em>2025-16411</em></span>
+            <span class="lp-cert-valid">Issued 12 Feb 2025 · valid until 31 Dec 2025</span>
+          </article>
+
+          <article class="lp-legal-card lp-cert">
+            <button class="lp-cert-thumb" type="button" data-cert="../assets/img/certs/environmental-clearance-mata-memorial.jpg" data-cert-title="Environmental Clearance — Mata Memorial Chapel">
+              <img src="../assets/img/certs/environmental-clearance-mata-memorial.jpg" alt="Environmental Clearance issued to Mata Memorial Chapel" loading="lazy" />
+            </button>
+            <div class="lp-legal-badge">CENRO</div>
+            <h3>Environmental Clearance</h3>
+            <p>City Environment &amp; Natural Resources Department, Butuan City</p>
+            <span class="lp-legal-no">EC No. <em>BXU-04-16302-2025</em></span>
+            <span class="lp-cert-valid">Issued 24 Apr 2025</span>
+          </article>
+        </div>
       </div>
-      <p class="lp-legal-note">Certified true copies of all registrations and permits are available for inspection at our office upon request.</p>
+
+      <div class="lp-cert-group">
+        <h3 class="lp-cert-group-title">Mar Mata Funeral Lay-Away <span>Pre-need life plans</span></h3>
+        <div class="lp-legal-grid">
+          <article class="lp-legal-card lp-cert">
+            <button class="lp-cert-thumb" type="button" data-cert="../assets/img/certs/business-permit-mar-mata.jpg" data-cert-title="Business Permit — Mar Mata Funeral Lay-Away">
+              <img src="../assets/img/certs/business-permit-mar-mata.jpg" alt="Business Permit No. 2025-15279 issued to Mar Mata Funeral Lay-Away" loading="lazy" />
+            </button>
+            <div class="lp-legal-badge">LGU</div>
+            <h3>Mayor's Business Permit</h3>
+            <p>Pre-need life plan — City of Butuan</p>
+            <span class="lp-legal-no">Permit No. <em>2025-15279</em></span>
+            <span class="lp-cert-valid">Issued 24 Apr 2025</span>
+          </article>
+
+          <article class="lp-legal-card lp-cert">
+            <button class="lp-cert-thumb" type="button" data-cert="../assets/img/certs/dti-business-name-mar-mata.jpg" data-cert-title="DTI Business Name Registration — Mar Mata Funeral Lay-Away">
+              <img src="../assets/img/certs/dti-business-name-mar-mata.jpg" alt="DTI Certificate of Business Name Registration for Mar Mata Funeral Lay-Away" loading="lazy" />
+            </button>
+            <div class="lp-legal-badge">DTI</div>
+            <h3>Business Name Registration</h3>
+            <p>Department of Trade &amp; Industry — Region 13 (Caraga)</p>
+            <span class="lp-legal-no">Cert. No. <em>05871028</em></span>
+            <span class="lp-cert-valid">Registered 26 Feb 2019 · valid until 26 Feb 2024</span>
+          </article>
+
+          <article class="lp-legal-card lp-cert">
+            <button class="lp-cert-thumb" type="button" data-cert="../assets/img/certs/fire-safety-mar-mata.jpg" data-cert-title="Fire Safety Inspection Certificate — Mar Mata Funeral Lay-Away">
+              <img src="../assets/img/certs/fire-safety-mar-mata.jpg" alt="Fire Safety Inspection Certificate for Mar Mata Funeral Lay-Away" loading="lazy" />
+            </button>
+            <div class="lp-legal-badge">BFP</div>
+            <h3>Fire Safety Inspection</h3>
+            <p>Bureau of Fire Protection — classified as Business Occupancy</p>
+            <span class="lp-legal-no">FSIC <em>R13-ADN-25-03-13,174</em></span>
+            <span class="lp-cert-valid">Issued 23 Apr 2025 · valid until 23 Apr 2026</span>
+          </article>
+
+          <article class="lp-legal-card lp-cert">
+            <button class="lp-cert-thumb" type="button" data-cert="../assets/img/certs/embalmer-license-mata.jpg" data-cert-title="Embalmer's Licence — Marietto Kingsley D. Mata II">
+              <img src="../assets/img/certs/embalmer-license-mata.jpg" alt="Department of Health certificate of renewal for embalmer licence number 2080" loading="lazy" />
+            </button>
+            <div class="lp-legal-badge">DOH</div>
+            <h3>Embalmer's Licence</h3>
+            <p>Committee of Examiners for Undertakers &amp; Embalmers — held by the proprietor</p>
+            <span class="lp-legal-no">Licence No. <em>2080</em></span>
+            <span class="lp-cert-valid">Renewed 16 May 2022 · valid until 13 Apr 2025</span>
+          </article>
+        </div>
+      </div>
+      </div>
+
+      <p class="lp-legal-note">Both businesses are owned and operated by Marieto Kingsley D. Mata II at R. Calo Street, Humabon, Butuan City. Select any document to view it in full. Certified true copies are available for inspection at our office upon request.</p>
+
     </section>
 
     <!-- ===================== Owner / Management ===================== -->
     <section class="lp-section lp-owner" id="owner">
       <div class="lp-owner-card">
-        <div class="lp-owner-photo">MM</div>
+        <div class="lp-owner-photo"><img class="lp-owner-logo" src="../assets/img/mata.png" alt="Mata Memorial Chapel logo" /></div>
         <div class="lp-owner-copy">
           <span class="lp-eyebrow">Ownership &amp; management</span>
           <h2>Proudly family-owned &amp; operated</h2>
           <p>
-            MAR MATA II is owned and personally managed by the <strong>Mata family</strong>,
+            Mata Memorial Chapel is owned and personally managed by the <strong>Mata family</strong>,
             whose hands-on leadership keeps our service personal and our promises kept.
             Under the proprietor's direction, a dedicated team of collectors, cashiers, and
             staff serves our members every day.
           </p>
-          <p class="lp-owner-sig">— <strong>The Proprietor</strong>, MAR MATA II Funeral Lay-Away</p>
+          <p class="lp-owner-sig">— <strong>The Proprietor</strong>, Mata Memorial Chapel Funeral Lay-Away</p>
         </div>
       </div>
     </section>
@@ -222,16 +301,16 @@
         <div class="lp-contact-copy">
           <span class="lp-eyebrow">Get in touch</span>
           <h2>Ready to plan ahead?</h2>
-          <p>Visit our office or log in to manage your plan. We're here to help your family every step of the way.</p>
+          <p>Message us on Facebook or send an email, or log in to manage your plan. We're here to help your family every step of the way.</p>
           <div class="lp-contact-cta">
             <a class="lp-btn-primary lp-btn-lg" href="member-login.html">Member Login</a>
             <a class="lp-btn-outline lp-btn-lg" href="employee-login.html">Employee Login</a>
           </div>
         </div>
         <ul class="lp-contact-list">
-          <li><span>🏢</span><div><strong>Office</strong><small>MAR MATA Funeral Lay-Away — main branch</small></div></li>
-          <li><span>📞</span><div><strong>Phone</strong><small>Contact number on file at office</small></div></li>
-          <li><span>✉️</span><div><strong>Email</strong><small>Reach us during business hours</small></div></li>
+          <li><span>🏢</span><div><strong>Office</strong><small>R. Calo Street, Humabon, Butuan City</small></div></li>
+          <li><span>✉️</span><div><strong>Email</strong><small><a class="lp-contact-link" href="mailto:matamarietto@gmail.com">matamarietto@gmail.com</a></small></div></li>
+          <li><span>🌐</span><div><strong>Facebook</strong><small><a class="lp-contact-link" href="https://www.facebook.com/mar.mata.404594" rel="noopener noreferrer">facebook.com/mar.mata.404594</a></small></div></li>
           <li><span>🕘</span><div><strong>Hours</strong><small>Open daily for member assistance</small></div></li>
         </ul>
       </div>
@@ -241,9 +320,9 @@
     <footer class="lp-footer">
       <div class="lp-footer-inner">
         <div class="lp-footer-brand">
-          <div class="lp-brand-mark">MM</div>
+          <div class="lp-brand-mark"><img class="brand-logo" src="../assets/img/mata.png" alt="Mata Memorial Chapel" /></div>
           <div>
-            <strong>MAR MATA II</strong>
+            <strong>Mata Memorial Chapel</strong>
             <p>Funeral Lay-Away &amp; Services Information System</p>
           </div>
         </div>
@@ -256,11 +335,25 @@
         </nav>
       </div>
       <div class="lp-footer-legal">
-        <span>© MAR MATA II Funeral Lay-Away. All rights reserved.</span>
+        <span>© Mata Memorial Chapel Funeral Lay-Away. All rights reserved.</span>
         <span>Registered with DTI · BIR · SEC · LGU.</span>
       </div>
     </footer>
   </div>
+
+  <!-- Full-size certificate viewer. Deliberately a direct child of <body>, NOT
+       inside .lp: that container sets will-change, which would make it the
+       containing block for position:fixed descendants and size this overlay to
+       the whole page instead of the viewport. -->
+  <div class="lp-cert-viewer" id="certViewer" hidden>
+    <button class="lp-cert-close" type="button" data-cert-close aria-label="Close">&times;</button>
+    <figure class="lp-cert-figure">
+      <img id="certViewerImage" src="" alt="" />
+      <figcaption id="certViewerCaption"></figcaption>
+    </figure>
+  </div>
+
+  <script src="../assets/app-config.js"></script>
 
   <script src="../assets/common.js"></script>
   <script src="../assets/landing.js"></script>

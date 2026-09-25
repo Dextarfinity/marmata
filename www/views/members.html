@@ -2,36 +2,38 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:8000 http://localhost:8000 http: https:; img-src 'self' data:;" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:8000 http://localhost:8000 http: https:; img-src 'self' data: https: http:;" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>MARMATA Members</title>
+  <title>Mata Memorial Chapel Members</title>
+  <link rel="icon" type="image/png" href="../assets/img/mata.png" />
   <link rel="stylesheet" href="../assets/system.css" />
 </head>
 <body data-view="members">
   <div class="app-shell">
     <aside class="sidebar">
       <div class="brand">
-        <div class="brand-mark">MM</div>
+        <div class="brand-mark"><img class="brand-logo" src="../assets/img/mata.png" alt="Mata Memorial Chapel" /></div>
         <div class="brand-copy">
-          <h1>MAR MATA II</h1>
+          <h1>Mata Memorial Chapel</h1>
           <p>Lay Away System</p>
         </div>
       </div>
 
       <nav class="sidebar-nav">
         <div class="nav-section">Main Navigation</div>
-        <a class="nav-link" data-view-link="dashboard" href="dashboard.html"><span class="nav-icon">D</span>Dashboard</a>
-        <a class="nav-link" data-view-link="members" href="members.html"><span class="nav-icon">M</span>Members</a>
-        <a class="nav-link" data-view-link="beneficiaries" href="beneficiaries.html"><span class="nav-icon">B</span>Beneficiaries</a>
-        <a class="nav-link" data-view-link="collections" href="collections.html"><span class="nav-icon">C</span>Collections</a>
-        <a class="nav-link" data-view-link="claims" href="claims.html"><span class="nav-icon">R</span>Claims CRC</a>
-        <a class="nav-link" data-view-link="packages" href="packages.html"><span class="nav-icon">P</span>Packages</a>
-        <a class="nav-link" data-view-link="package-requests" href="package-requests.html"><span class="nav-icon">Q</span>Package Requests</a>
-        <a class="nav-link" data-view-link="assignments" href="assignments.html"><span class="nav-icon">T</span>Plan Assignment</a>
-        <a class="nav-link" data-view-link="employees" href="employees.html"><span class="nav-icon">E</span>Employees</a>
-        <a class="nav-link" data-view-link="po" href="po.html"><span class="nav-icon">O</span>Purchase Orders</a>
-        <a class="nav-link" data-view-link="master-data" href="master-data.html"><span class="nav-icon">A</span>Master Data</a>
-        <a class="nav-link" data-view-link="pds" href="pds.html"><span class="nav-icon">P</span>My Account</a>
+        <a class="nav-link" data-view-link="dashboard" href="dashboard.html"><span class="nav-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg></span>Dashboard</a>
+        <a class="nav-link" data-view-link="members" href="members.html"><span class="nav-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>Members</a>
+        <a class="nav-link" data-view-link="beneficiaries" href="beneficiaries.html"><span class="nav-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.29 1.51 4.04 3 5.5l7 7Z"/></svg></span>Beneficiaries</a>
+        <a class="nav-link" data-view-link="collections" href="collections.html"><span class="nav-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01"/><path d="M18 12h.01"/></svg></span>Collections</a>
+        <a class="nav-link" data-view-link="claims" href="claims.html"><span class="nav-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></svg></span>Claims CRC</a>
+        <a class="nav-link" data-view-link="packages" href="packages.html"><span class="nav-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg></span>Packages</a>
+        <a class="nav-link" data-view-link="package-requests" href="package-requests.html"><span class="nav-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg></span>Package Requests</a>
+        <a class="nav-link" data-view-link="assignments" href="assignments.html"><span class="nav-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/></svg></span>Plan Assignment</a>
+        <a class="nav-link" data-view-link="employees" href="employees.html"><span class="nav-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg></span>Employees</a>
+        <a class="nav-link" data-view-link="employee-accounts" href="employee-accounts.html"><span class="nav-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg></span>New Accounts</a>
+        <a class="nav-link" data-view-link="po" href="po.html"><span class="nav-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/></svg></span>Purchase Orders</a>
+        <a class="nav-link" data-view-link="master-data" href="master-data.html"><span class="nav-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg></span>Master Data</a>
+        <a class="nav-link" data-view-link="pds" href="pds.html"><span class="nav-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></svg></span>My Account</a>
       </nav>
 
       <div class="sidebar-footer">
@@ -54,6 +56,25 @@
       </header>
 
       <main class="page">
+        <section class="page-grid members-stats" id="members-summary">
+          <article class="panel stat-card">
+            <div class="metric-row"><div><span>Total Members</span><strong data-summary-value="total_members">--</strong></div><span class="metric-badge">All</span></div>
+            <small>Every member currently on record</small>
+          </article>
+          <article class="panel stat-card">
+            <div class="metric-row"><div><span>Rendered</span><strong data-summary-value="rendered_members">--</strong></div><span class="metric-badge">Served</span></div>
+            <small>Members whose plans have been rendered</small>
+          </article>
+          <article class="panel stat-card">
+            <div class="metric-row"><div><span>Unrendered</span><strong data-summary-value="unrendered_members">--</strong></div><span class="metric-badge">Active</span></div>
+            <small>Members with active, unrendered plans</small>
+          </article>
+          <article class="panel stat-card">
+            <div class="metric-row"><div><span>New This Month</span><strong data-summary-value="new_members_month">--</strong></div><span class="metric-badge">30 days</span></div>
+            <small>Members added in the last 30 days</small>
+          </article>
+        </section>
+
         <section class="panel">
           <div class="panel-header">
             <h3>Member Search and Actions</h3>
@@ -65,10 +86,18 @@
                 <label for="memberSearchInput">Search members</label>
                 <input class="auth-input" id="memberSearchInput" type="search" placeholder="Search by name, ID, package, or status" />
               </div>
+              <div class="member-search is-compact">
+                <label>Membership</label>
+                <div class="filter-toggle" role="group" aria-label="Filter by membership type">
+                  <button class="ghost-btn is-active" type="button" data-membership-filter="">All</button>
+                  <button class="ghost-btn" type="button" data-membership-filter="old">Old</button>
+                  <button class="ghost-btn" type="button" data-membership-filter="new">New</button>
+                </div>
+              </div>
               <div class="auth-actions">
-                <button class="primary-btn" type="button" id="memberAddButton" data-requires-permission="Add Member">Add Member</button>
+                <button class="primary-btn" type="button" id="memberAddButton" data-requires-permission="Add Member"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>Add Member</button>
                 <button class="ghost-btn" type="button" id="memberUpdateButton">Update Selected</button>
-                <button class="ghost-btn" type="button" id="memberRefreshButton">Refresh Grid</button>
+                <button class="icon-btn icon-square" type="button" id="memberRefreshButton" aria-label="Refresh grid" title="Refresh grid"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg></button>
               </div>
             </div>
             <div class="auth-help">The old system mixed search, add, and update from the same member module. This page does the same at the workflow level.</div>
@@ -111,6 +140,11 @@
                   </select>
                 </div>
                 <div class="auth-field"><label for="memberFormBirthdate">Birth Date *</label><input class="auth-input" id="memberFormBirthdate" type="date" required /></div>
+                <div class="auth-field">
+                  <label for="memberFormAge">Age</label>
+                  <input class="auth-input" id="memberFormAge" type="text" readonly placeholder="From the birth date" />
+                  <small class="auth-help">Worked out from the birth date, so it is never out of date.</small>
+                </div>
                 <div class="auth-field"><label for="memberFormPlaceOfBirth">Place of Birth</label><input class="auth-input" id="memberFormPlaceOfBirth" type="text" placeholder="Place of birth" /></div>
                 <div class="auth-field"><label for="memberFormHeight">Height</label><input class="auth-input" id="memberFormHeight" type="text" placeholder="e.g. 165cm" /></div>
                 <div class="auth-field"><label for="memberFormWeight">Weight</label><input class="auth-input" id="memberFormWeight" type="text" placeholder="e.g. 60kg" /></div>
@@ -169,6 +203,16 @@
                     <option value="old">Old Member</option>
                   </select>
                 </div>
+                <div class="auth-field">
+                  <label for="memberFormAgentId">Verified by (Agent)</label>
+                  <input class="auth-input" id="memberFormAgentId" type="text" placeholder="Leave blank &mdash; you are the agent" />
+                  <small class="auth-help" id="memberFormAgentHint">Leave blank to book this member under yourself. Choose an agent to credit them instead.</small>
+                </div>
+                <div class="auth-field" id="memberFormSerialField">
+                  <label for="memberFormSerial">Series No.</label>
+                  <input class="auth-input" id="memberFormSerial" type="text" maxlength="20" inputmode="numeric" placeholder="Leave blank to assign automatically" />
+                  <small class="auth-help" id="memberFormSerialHint">Leave blank to assign automatically.</small>
+                </div>
               </div>
 
               <div class="auth-actions">
@@ -189,18 +233,37 @@
             <div class="panel-header">
               <h3>Members Grid</h3>
               <p>Click a row to view its record, or use the row's Edit button.</p>
+              <div class="panel-header-filter">
+                <span class="panel-header-filter-label">Plan status</span>
+                <div class="filter-toggle" role="group" aria-label="Filter by plan status">
+                  <button class="ghost-btn is-active" type="button" data-status-filter="">All</button>
+                  <button class="ghost-btn" type="button" data-status-filter="unrendered">Unrendered</button>
+                  <button class="ghost-btn" type="button" data-status-filter="rendered">Rendered</button>
+                </div>
+              </div>
+              <div class="panel-header-filter">
+                <span class="panel-header-filter-label">Approval</span>
+                <div class="filter-toggle" role="group" aria-label="Filter by approval">
+                  <button class="ghost-btn is-active" type="button" data-approval-filter="">All</button>
+                  <button class="ghost-btn" type="button" data-approval-filter="pending">For approval</button>
+                  <button class="ghost-btn" type="button" data-approval-filter="approved">Approved</button>
+                </div>
+              </div>
             </div>
             <div class="table-wrap">
               <table class="table">
                 <thead>
                   <tr>
-                    <th>ID</th>
+                    <th>Series No.</th>
+                    <th>Ref ID</th>
                     <th>Member Name</th>
                     <th>Gender</th>
                     <th>Civil Status</th>
                     <th>Package</th>
+                    <th>Agent</th>
                     <th>Membership Date</th>
                     <th>Status</th>
+                    <th>Rendered Date</th>
                     <th>Actions</th>
                   </tr>
                 </thead>
@@ -221,13 +284,14 @@
               </div>
               <div class="auth-actions" style="margin-top:0.5rem;">
                 <span class="assign-status-tag" id="member-account-status">--</span>
-                <button class="primary-btn" type="button" id="memberAccountStatementButton">Print Account Statement &amp; Details</button>
+                <button class="primary-btn" type="button" id="memberAccountStatementButton"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>Print Account Statement &amp; Details</button>
+                  <button class="primary-btn" type="button" id="memberDetailFullPaymentButton" hidden>Generate Full Payment Certificate</button>
                 <button class="ghost-btn" type="button" id="memberMarkDeceasedButton" data-requires-permission="Update Member">Mark as Deceased (Rendered)</button>
               </div>
               <table class="table member-history-table">
                 <tbody>
                   <tr>
-                    <td colspan="3"><h1 class="member-history-title">MAR MATA FUNERAL LAYAWAY</h1></td>
+                    <td colspan="3"><h1 class="member-history-title">MATA MEMORIAL CHAPEL</h1></td>
                   </tr>
                   <tr>
                     <td colspan="3"><h3 class="member-history-subtitle">PAYMENT HISTORY</h3></td>
@@ -312,9 +376,21 @@
                     <td colspan="2" data-field="member-commission">--</td>
                   </tr>
                   <tr>
+                    <td>Series No.</td>
+                    <td colspan="2" data-field="member-series-no">--</td>
+                  </tr>
+                  <tr>
+                    <td>Agent</td>
+                    <td colspan="2" data-field="member-agent">--</td>
+                  </tr>
+                  <tr>
                     <td>Status</td>
                     <td data-field="member-status">--</td>
                     <td data-field="member-total-balance">--</td>
+                  </tr>
+                  <tr>
+                    <td>Rendered Date</td>
+                    <td colspan="2" data-field="member-rendered-date">--</td>
                   </tr>
                   <tr>
                     <td>Membership</td>
@@ -347,7 +423,7 @@
                 <h3>Packages Owned</h3>
                 <p>A member can own multiple packages, each with its own status and payments.</p>
               </div>
-              <button class="ghost-btn" type="button" id="memberAddPackageButton" data-requires-permission="Update Member">+ Add Package (Inquire)</button>
+              <button class="ghost-btn" type="button" id="memberAddPackageButton" data-requires-permission="Update Member"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>Add Package (Inquire)</button>
             </div>
             <div class="table-wrap">
               <table class="table">
@@ -369,7 +445,7 @@
                 <h3>Payment Transaction</h3>
                 <p>Package, type, collector, OR number, amount, date, and status.</p>
               </div>
-              <button class="ghost-btn" type="button" id="soaPrintButton">Print Preview</button>
+              <button class="ghost-btn" type="button" id="soaPrintButton"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>Print Preview</button>
             </div>
             <div class="table-wrap">
               <table class="table">
@@ -382,6 +458,8 @@
                     <th>Date</th>
                     <th>Status</th>
                     <th>Collector</th>
+                    <th>Signature</th>
+                    <th>Actions</th>
                   </tr>
                 </thead>
                 <tbody id="member-collections-grid-body"></tbody>
@@ -434,6 +512,8 @@
       </main>
     </div>
   </div>
+
+  <script src="../assets/app-config.js"></script>
 
   <script src="../assets/common.js"></script>
   <script src="../assets/members.js"></script>

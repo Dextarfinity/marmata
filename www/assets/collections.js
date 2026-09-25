@@ -16,6 +16,7 @@
     createPager,
     toast,
     getSession,
+    createSignaturePad,
   } = window.Marmata;
 
   let collectionsPager = null;
@@ -47,8 +48,33 @@
     }
   }
   const collectionCollectorId = document.getElementById('collectionCollectorId');
+  const collectionDateHint = document.getElementById('collectionDateHint');
+  const collectionCollectorHint = document.getElementById('collectionCollectorHint');
+
+  // Blank means "credit me". Picking an agent credits them instead — the office
+  // often records a payment an agent collected in the field. The server applies
+  // the same rule, so a blank box can never land on an unrelated account.
+  function showCollector(name, isExisting) {
+    const session = (typeof getSession === 'function' ? getSession() : null) || {};
+    const me = session.name || 'the signed-in user';
+    if (!collectionCollectorHint) return;
+    const chosen = collectionCollectorId ? String(collectionCollectorId.value || '').trim() : '';
+    if (isExisting) {
+      collectionCollectorHint.textContent = name
+        ? `Credited to ${name}. Clear the box to leave it unchanged.`
+        : 'Clear the box to leave the collector unchanged.';
+    } else {
+      collectionCollectorHint.textContent = chosen
+        ? 'Credited to the agent selected above.'
+        : `Leave blank to record ${me}. Choose an agent to credit them instead.`;
+    }
+  }
   const collectionAgentCommission = document.getElementById('collectionAgentCommission');
   const markReceivedButton = document.getElementById('markReceivedButton');
+  const fullPaymentCertButton = document.getElementById('fullPaymentCertButton');
+
+  const escapeHtml = (value) => String(value == null ? '' : value)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const collectionCommission = document.getElementById('collectionCommission');
   const collectionStatus = document.getElementById('collectionStatus');
   const collectionSearch = document.getElementById('collectionSearch');
@@ -66,7 +92,16 @@
   const printCollectionsButton = document.getElementById('printCollectionsButton');
 
   const collectionMemberInfo = document.getElementById('collectionMemberInfo');
+  const signaturePadEl = document.getElementById('collectionSignaturePad');
+  const signatureBlock = signaturePadEl?.closest('.signature-block');
+  const signatureHint = document.getElementById('collectionSignatureHint');
+  const signaturePad = createSignaturePad(signaturePadEl);
   let selectedOrNumber = null;
+
+  function setSignatureHint(text, missing) {
+    if (signatureHint) signatureHint.textContent = text;
+    signatureBlock?.classList.toggle('is-missing', Boolean(missing));
+  }
 
   // #3/#4: on entering a Member ID, show the member/package context and suggest
   // the next payment amount from the package rate.
@@ -75,6 +110,7 @@
     if (!id) {
       if (collectionMemberInfo) collectionMemberInfo.style.display = 'none';
       if (collectionPackage) collectionPackage.innerHTML = '';
+      showCertificateButton(null);
       return;
     }
     populatePackages(id);
@@ -84,16 +120,68 @@
         collectionMemberInfo.style.display = 'block';
         collectionMemberInfo.innerHTML =
           `<strong>${ctx.member_name || 'Member'}</strong> — ${ctx.package_name || 'No package'}<br>` +
-          `Balance: PHP ${formatMoney(ctx.balance)} · Suggested (${(ctx.mode_payment || 'monthly').trim()}): PHP ${formatMoney(ctx.suggested_amount)}`;
+          (isFullyPaid(ctx)
+            ? '<span style="color:#166534;font-weight:700;">Fully paid — a Certificate of Full Payment can be issued.</span>'
+            : `Balance: PHP ${formatMoney(ctx.balance)} · Suggested (${(ctx.mode_payment || 'monthly').trim()}): PHP ${formatMoney(ctx.suggested_amount)}`);
       }
       if (collectionAmount && !collectionAmount.value.trim() && Number(ctx.suggested_amount) > 0) {
         collectionAmount.value = ctx.suggested_amount;
       }
+      showCertificateButton(ctx);
     } catch (error) {
       if (collectionMemberInfo) {
         collectionMemberInfo.style.display = 'block';
         collectionMemberInfo.innerHTML = '<span style="color:var(--shell-danger)">Member not found.</span>';
       }
+      showCertificateButton(null);
+    }
+  }
+
+  // ---- Certificate of Full Payment -----------------------------------------
+
+  // Offered only once the contract is settled. The server enforces the same
+  // rule, so a stale screen cannot issue a certificate against a real balance.
+  let certificateContext = null;
+
+  // Fully paid means a real contract that is settled. The package price must be
+  // above zero: balance is max(price - paid, 0), so a member with no package at
+  // all also reads as a zero balance and must not be offered a certificate.
+  function isFullyPaid(ctx) {
+    return Boolean(ctx)
+      && ctx.nmem_id != null
+      && Number(ctx.package_price) > 0
+      && Number(ctx.balance) <= 0;
+  }
+
+  function showCertificateButton(ctx) {
+    certificateContext = ctx;
+    if (!fullPaymentCertButton) return;
+    fullPaymentCertButton.hidden = !isFullyPaid(ctx);
+  }
+
+  async function issueFullPaymentCertificate() {
+    const ctx = certificateContext;
+    if (!isFullyPaid(ctx)) return;
+
+    fullPaymentCertButton.disabled = true;
+    try {
+      const cert = await fetchJson('/api/certificates', {
+        method: 'POST',
+        body: JSON.stringify({ member_id: Number(ctx.nmem_id), ctype: 'fullpayment' }),
+      });
+      // Shared with the member record, so both print the identical document.
+      const win = await window.Marmata.openFullPaymentCertificate(cert);
+      if (win) {
+        toast(`Issued certificate ${cert.cert_no}.`, { type: 'success' });
+      } else {
+        toast(`Certificate ${cert.cert_no} issued, but pop-ups are blocked — allow pop-ups to print.`, { type: 'error' });
+      }
+    } catch (error) {
+      const message = error.message || 'Could not issue the certificate';
+      // The server refuses when a balance remains; show its reason verbatim.
+      toast(message.includes('400') ? message.replace(/^.*?400[^A-Za-z]*/, '') : message, { type: 'error' });
+    } finally {
+      fullPaymentCertButton.disabled = false;
     }
   }
 
@@ -153,11 +241,28 @@
       collectionAmount.value = amount === '' || amount == null ? '' : amount;
     }
     if (collectionDate) {
-      collectionDate.value = String(orDate).replaceAll('/', '-');
+      const dateText = String(orDate).replaceAll('/', '-');
+      collectionDate.value = dateText;
+      // Some legacy rows carry an impossible OR date (e.g. year 202026 from a
+      // mistyped entry). The server rejects those on save, so say so up front
+      // instead of letting the save fail with no visible cause.
+      const year = Number(String(dateText).split('-')[0]);
+      const badYear = !Number.isFinite(year) || year < 1990 || year > 2100;
+      if (collectionDateHint) {
+        collectionDateHint.textContent = badYear
+          ? `This payment has an invalid OR date (${dateText}). Correct it before saving.`
+          : '';
+        collectionDateHint.style.color = badYear ? '#b91c1c' : '';
+      }
+      collectionDate.setAttribute('aria-invalid', badYear ? 'true' : 'false');
     }
     if (collectionCollectorId && row.collector_id) {
       collectionCollectorId.value = row.collector_id;
     }
+    // Editing shows who actually recorded the payment; it is never reassigned.
+    // collector_label is the office-table name ("Table 1") when the payment was
+    // taken at a desk, and the person's name for a field agent or collector.
+    showCollector(row.collector_label || row.collector_name || '', true);
     if (collectionAgentCommission) {
       // Stored as a fraction (0.10) -> show as a percentage (10).
       collectionAgentCommission.value = agentComm != null
@@ -172,6 +277,16 @@
     }
     if (collectionStatus) {
       collectionStatus.value = receiptStatus;
+    }
+
+    if (signaturePad) {
+      signaturePad.load(row.member_signature || null);
+      setSignatureHint(
+        row.member_signature
+          ? `Signed by the member${row.signed_at ? ` on ${row.signed_at}` : ''}. Clear the pad to capture a new signature.`
+          : 'No signature was captured for this payment. Have the member sign to attach one.',
+        false
+      );
     }
 
     updateReceiveButton(receiptStatus);
@@ -217,6 +332,8 @@
   function clearForm() {
     selectedOrNumber = null;
     collectionForm?.reset();
+    // A fresh payment is credited to the signed-in user.
+    showCollector('', false);
     if (collectionAgentCommission) {
       collectionAgentCommission.value = '';
     }
@@ -232,33 +349,72 @@
     if (collectionDate) {
       collectionDate.valueAsDate = new Date();
     }
+    if (signaturePad) {
+      signaturePad.clear();
+      setSignatureHint('Have the member sign above to confirm they handed over this payment.', false);
+    }
   }
 
+  // Kept so the delete confirmation can name the member and amount.
+  let reportRows = [];
+
   function renderReport(rows) {
+    reportRows = rows || [];
     if (!collectionsGridBody) {
       return;
     }
 
     if (!rows.length) {
-      collectionsGridBody.innerHTML = renderEmptyRow(9, 'No collection records found.');
+      collectionsGridBody.innerHTML = renderEmptyRow(12, 'No collection records found.');
       return;
     }
 
     collectionsGridBody.innerHTML = rows
       .map((row) => `
-        <tr data-collection-or-number="${row.or_no}">
+        <tr data-collection-or-number="${row.or_no}" data-editable-record>
           <td>${row.row_no ?? ''}</td>
           <td>${row.member_name ?? 'N/A'}</td>
           <td>${row.package_name ?? 'N/A'}</td>
           <td>${formatDate(row.or_date)}</td>
           <td>${row.or_no ?? 'N/A'}</td>
-          <td>${formatMoney(row.amount)}</td>
+          <td>${formatMoney(row.gross_amount ?? row.amount)}</td>
+          <td>${formatMoney(row.office_commission ?? 0)}</td>
+          <td>${formatMoney(row.agent_commission ?? 0)}</td>
+          <td><strong>${formatMoney(row.net_amount ?? row.amount)}</strong></td>
           <td>${row.commission_status ?? 'N/A'}</td>
           <td>${row.status ?? 'N/A'}</td>
-          <td>${row.collector_name || 'N/A'}</td>
+          <td>${row.collector_label || row.collector_name || 'N/A'}</td>
+          <td><button class="ghost-btn" type="button" data-delete-or="${row.or_no}" data-requires-permission="Delete Payment">Delete</button></td>
         </tr>
       `)
       .join('');
+    if (window.Marmata.applyPermissionGuards) window.Marmata.applyPermissionGuards();
+  }
+
+  // Delete one payment. The confirmation names the OR, member and amount so it
+  // is clear exactly which row is going.
+  async function deleteCollection(orNumber, row) {
+    const amount = row ? formatMoney(row.gross_amount ?? row.amount) : '';
+    const who = row ? row.member_name : '';
+    const confirmed = await modal.confirm({
+      title: `Delete payment OR ${orNumber}`,
+      message: `Permanently delete this payment${who ? ` for ${who}` : ''}`
+        + `${amount ? ` of PHP ${amount}` : ''}? This cannot be undone.`,
+      confirmText: 'Delete payment',
+      danger: true,
+    });
+    if (!confirmed) return;
+    try {
+      await fetchJson(`/api/collections/${encodeURIComponent(orNumber)}`, { method: 'DELETE' });
+      toast(`Payment OR ${orNumber} deleted.`, { type: 'success' });
+      if (selectedOrNumber === orNumber) { closeCollectionForm(); }
+      await loadCollections();
+    } catch (error) {
+      console.error(error);
+      const reason = (error && error.detail) || '';
+      toast(reason || 'The payment could not be deleted.', { type: 'error' });
+      await modal.alert({ title: 'Delete failed', message: reason || 'The payment could not be deleted.' });
+    }
   }
 
   async function loadCollections() {
@@ -277,7 +433,6 @@
 
     if (summary) {
       setSummaryValue('total_collections', summary.total_collections ?? 0);
-      setSummaryValue('total_collection_amount', formatMoney(summary.total_collection_amount));
       setSummaryValue('received_payments', summary.received_payments ?? 0);
       setSummaryValue('pending_payments', summary.pending_payments ?? 0);
     }
@@ -285,9 +440,12 @@
     if (report) {
       renderReport(report.rows || []);
       if (collectionsPager) collectionsPager.setCount((report.rows || []).length);
+      // Gross = what members paid. Net = gross less office and agent commission.
+      setSummaryValue('report_total_gross', formatMoney(report.summary?.total_gross ?? report.summary?.total_amount ?? 0));
       setSummaryValue('report_total_amount', formatMoney(report.summary?.total_amount ?? 0));
       setSummaryValue('report_total_commission', formatMoney(report.summary?.total_commission ?? 0));
       setSummaryValue('report_total_agent_commission', formatMoney(report.summary?.total_agent_commission ?? 0));
+      setSummaryValue('report_total_net', formatMoney(report.summary?.total_net ?? 0));
       setSummaryValue('report_total_rows', report.summary?.total_rows ?? 0);
       setPanelState('collections-report', 'ready', 'Collections loaded');
     } else {
@@ -310,6 +468,7 @@
     event.preventDefault();
 
     const orInput = collectionOrNumber?.value.trim() || '';
+    const signature = signaturePad ? signaturePad.toDataUrl() : null;
     const payload = {
       nmem_id: Number(collectionMemberId?.value || 0),
       nmp_id: collectionPackage?.value ? Number(collectionPackage.value) : undefined,
@@ -320,6 +479,7 @@
       // Entered as a percentage (10), stored as a fraction (0.10).
       agent_commission: collectionAgentCommission?.value.trim() ? Number(collectionAgentCommission.value) / 100 : null,
       payment_type: collectionPaymentType?.value || 'Contribution',
+      member_signature: signature,
     };
 
     if (!payload.nmem_id || !payload.ncol_amount) {
@@ -329,6 +489,19 @@
     }
 
     const isUpdate = Boolean(selectedOrNumber);
+
+    // A new payment is the moment the member is handing money over, so their
+    // signature is the proof of it and cannot be skipped. Edits keep the one
+    // already captured unless the collector deliberately re-signs.
+    if (!isUpdate && !signature) {
+      setPanelState('collections-report', 'error', 'Member signature is required');
+      setSignatureHint('The member must sign before this payment can be recorded.', true);
+      await modal.alert({
+        title: 'Signature required',
+        message: 'Ask the member to sign in the signature box to confirm they paid this amount.',
+      });
+      return;
+    }
 
     const confirmed = await modal.confirm({
       title: isUpdate ? `Update payment OR ${selectedOrNumber}` : 'Record new payment',
@@ -358,11 +531,20 @@
     } catch (error) {
       console.error(error);
       const denied = String(error && error.message).includes('403');
-      setPanelState('collections-report', 'error', denied ? 'Not permitted' : (error.message || 'Save failed'));
-      toast(denied ? 'Not permitted to save payments.' : 'The payment could not be saved.', { type: 'error' });
+      // Show WHAT the server objected to. "The payment could not be saved" on
+      // its own gives the user nothing to act on -- e.g. a payment carrying a
+      // corrupt OR date fails with "Invalid collection date", and the fix is
+      // simply to correct the date in the form.
+      const reason = (error && error.detail) || '';
+      setPanelState('collections-report', 'error', denied ? 'Not permitted' : (reason || 'Save failed'));
+      toast(denied ? 'Not permitted to save payments.' : (reason || 'The payment could not be saved.'), { type: 'error' });
       await modal.alert({
         title: denied ? 'Not permitted' : 'Save failed',
-        message: denied ? 'Your account lacks the payment permission.' : 'The payment could not be saved.',
+        message: denied
+          ? 'Your account lacks the payment permission.'
+          : (reason
+              ? `${reason}\n\nCorrect the highlighted value and save again.`
+              : 'The payment could not be saved.'),
       });
     }
   }
@@ -384,6 +566,8 @@
     collectionFormEntry = modal.panel(document.getElementById('collectionFormPanel'), {
       title: title || 'Payment', size: 'lg', onClose: () => { collectionFormEntry = null; },
     });
+    // The pad sizes its bitmap from layout, which only exists once it's on screen.
+    requestAnimationFrame(() => signaturePad?.refit());
   }
   function closeCollectionForm() {
     if (collectionFormEntry) { collectionFormEntry.close(true); collectionFormEntry = null; }
@@ -391,10 +575,25 @@
 
   if (collectionsGridBody) {
     collectionsGridBody.addEventListener('click', async (event) => {
+      // Delete must be checked first: its button sits inside the row, and the
+      // row's own handler would otherwise open the edit form underneath it.
+      const del = event.target.closest('[data-delete-or]');
+      if (del) {
+        event.stopPropagation();
+        const orNo = del.getAttribute('data-delete-or');
+        await deleteCollection(orNo, (reportRows || []).find((r) => String(r.or_no) === String(orNo)));
+        return;
+      }
       const row = event.target.closest('tr[data-collection-or-number]');
       if (row) {
-        await loadCollectionDetail(row.dataset.collectionOrNumber);
+        if (!window.Marmata.canEditRecords()) {
+          window.Marmata.toast('Your role is view-only; payment records cannot be edited.', { type: 'error' });
+          return;
+        }
+        // Open first: the signature pad measures itself from layout, so it has to
+        // be on screen before the stored signature is drawn into it.
         openCollectionForm(`Update OR ${row.dataset.collectionOrNumber}`);
+        await loadCollectionDetail(row.dataset.collectionOrNumber);
       }
     });
   }
@@ -428,15 +627,35 @@
 
   // Click-to-select pickers instead of typing IDs.
   wirePicker({ input: collectionMemberId, kind: 'member', getId: (r) => r.nmem_id });
-  // Collector field lists ALL employees; the modal shows up to 10 at a time
-  // (search to narrow down further).
+  // Pick an agent to credit the payment to. Leaving it blank credits the
+  // signed-in user, which the server enforces.
   wirePicker({
     input: collectionCollectorId,
     pick: () => window.Marmata.pickEmployee({ title: 'Select Collector', limit: 10 }),
     getId: (r) => r.id,
     getLabel: (r) => r.full_name,
   });
+  if (collectionCollectorId) {
+    collectionCollectorId.addEventListener('input', () => showCollector('', Boolean(selectedOrNumber)));
+    collectionCollectorId.addEventListener('change', () => showCollector('', Boolean(selectedOrNumber)));
+  }
   wirePicker({ input: collectionFilterMemberId, kind: 'member', getId: (r) => r.nmem_id });
+
+  fullPaymentCertButton?.addEventListener('click', issueFullPaymentCertificate);
+
+  // Received / Not Received toggle. Writes into the hidden field the existing
+  // filter pipeline already reads, so nothing downstream needs to change.
+  document.querySelectorAll('[data-status-filter]').forEach((button) => {
+    button.addEventListener('click', () => {
+      document.querySelectorAll('[data-status-filter]').forEach((b) => b.classList.remove('is-active'));
+      button.classList.add('is-active');
+      if (collectionFilterStatus) {
+        collectionFilterStatus.value = button.getAttribute('data-status-filter') || '';
+      }
+      if (collectionsPager) collectionsPager.reset();
+      loadCollections();
+    });
+  });
 
   if (reloadCollectionsButton) {
     reloadCollectionsButton.addEventListener('click', loadCollections);
@@ -449,6 +668,12 @@
   if (clearCollectionButton) {
     clearCollectionButton.addEventListener('click', clearForm);
   }
+
+  document.getElementById('clearSignatureButton')?.addEventListener('click', () => {
+    if (!signaturePad) return;
+    signaturePad.clear();
+    setSignatureHint('Have the member sign above to confirm they handed over this payment.', false);
+  });
 
   if (markReceivedButton) {
     markReceivedButton.addEventListener('click', markSelectedReceived);

@@ -2,14 +2,14 @@
   "name": "modern-mata",
   "version": "1.0.0",
   "private": true,
-  "description": "Modernized MARMATA desktop app using Electron + Capacitor + Python + PostgreSQL",
+  "description": "Mata Memorial Chapel desktop app using Electron + Capacitor + Python + PostgreSQL",
   "scripts": {
-    "build": "node -e \"console.log('MARMATA: static web app in www/ — no compile step needed')\"",
-    "start": "electron .",
-    "dev": "electron .",
+    "build": "node -e \"console.log('Mata Memorial Chapel: static web app in www/ — no compile step needed')\"",
+    "start": "node scripts/run.js electron .",
+    "dev": "node scripts/run.js electron .",
     "install:backend": "pip install -r backend/requirements.txt",
-    "dist": "electron-builder",
-    "pack": "electron-builder --dir",
+    "dist": "node scripts/run.js electron-builder",
+    "pack": "node scripts/run.js electron-builder --dir",
     "mobile:sync": "npx cap sync",
     "android:add": "npx cap add android",
     "android:sync": "npx cap sync android",
@@ -28,7 +28,7 @@
   },
   "build": {
     "appId": "com.marmata.app",
-    "productName": "MARMATA",
+    "productName": "Mata Memorial Chapel",
     "directories": {
       "output": "dist-desktop",
       "buildResources": "build-resources"
@@ -53,5 +53,8 @@
     "mac": {
       "target": "dmg"
     }
+  },
+  "allowScripts": {
+    "electron@33.4.11": true
   }
 }

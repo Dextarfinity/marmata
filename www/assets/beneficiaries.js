@@ -26,7 +26,6 @@
   const beneficiaryMemberInput = document.getElementById('beneficiaryMemberInput');
   const beneficiaryRefreshButton = document.getElementById('beneficiaryRefreshButton');
   const beneficiaryAddButton = document.getElementById('beneficiaryAddButton');
-  const beneficiaryUpdateButton = document.getElementById('beneficiaryUpdateButton');
   const beneficiaryClearButton = document.getElementById('beneficiaryClearButton');
   const printBeneficiariesButton = document.getElementById('printBeneficiariesButton');
   const beneficiaryForm = document.getElementById('beneficiaryForm');
@@ -329,19 +328,6 @@
     beneficiaryAddButton.addEventListener('click', () => {
       clearForm();
       openBeneficiaryPanel('Add beneficiary');
-    });
-  }
-
-  if (beneficiaryUpdateButton) {
-    beneficiaryUpdateButton.addEventListener('click', () => {
-      if (!selectedBeneficiaryId) {
-        modal.alert({ title: 'No beneficiary selected', message: 'Click a beneficiary row first, then Update Selected.' });
-        return;
-      }
-      if (beneficiaryFormId) {
-        beneficiaryFormId.value = selectedBeneficiaryId;
-      }
-      openBeneficiaryPanel(`Update beneficiary #${selectedBeneficiaryId}`);
     });
   }
 

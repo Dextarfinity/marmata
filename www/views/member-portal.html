@@ -2,32 +2,33 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:8000 http://localhost:8000 http: https:; img-src 'self' data:;" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:8000 http://localhost:8000 http: https:; img-src 'self' data: https: http:;" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>MARMATA Member Portal</title>
+  <title>Mata Memorial Chapel Member Portal</title>
+  <link rel="icon" type="image/png" href="../assets/img/mata.png" />
   <link rel="stylesheet" href="../assets/system.css" />
 </head>
 <body data-view="member-portal">
   <div class="app-shell">
     <aside class="sidebar">
       <div class="brand">
-        <div class="brand-mark">MM</div>
+        <div class="brand-mark"><img class="brand-logo" src="../assets/img/mata.png" alt="Mata Memorial Chapel" /></div>
         <div class="brand-copy">
-          <h1>MAR MATA II</h1>
+          <h1>Mata Memorial Chapel</h1>
           <p>Member Portal</p>
         </div>
       </div>
       <nav class="sidebar-nav">
         <div class="nav-section">My Account</div>
-        <a class="nav-link" href="#notifications"><span class="nav-icon">N</span>Notifications</a>
-        <a class="nav-link" href="#profile"><span class="nav-icon">P</span>My Profile</a>
-        <a class="nav-link" href="#pds"><span class="nav-icon">D</span>My Personal Data Sheet</a>
-        <a class="nav-link" href="#contact"><span class="nav-icon">C</span>My Contact Details</a>
-        <a class="nav-link" href="#payments"><span class="nav-icon">$</span>Payment History</a>
-        <a class="nav-link" href="#claims"><span class="nav-icon">R</span>My Claims</a>
-        <a class="nav-link" href="#beneficiaries"><span class="nav-icon">B</span>My Beneficiaries</a>
-        <a class="nav-link" href="#requests"><span class="nav-icon">Q</span>My Package Requests</a>
-        <a class="nav-link" href="#packages"><span class="nav-icon">K</span>Packages</a>
+        <a class="nav-link" href="#notifications"><span class="nav-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></svg></span>Notifications</a>
+        <a class="nav-link" href="#profile"><span class="nav-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></svg></span>My Profile</a>
+        <a class="nav-link" href="#pds"><span class="nav-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v5h5"/><path d="M8 13h8"/><path d="M8 17h8"/><path d="M8 9h2"/></svg></span>My Personal Data Sheet</a>
+        <a class="nav-link" href="#contact"><span class="nav-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg></span>My Contact Details</a>
+        <a class="nav-link" href="#payments"><span class="nav-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01"/><path d="M18 12h.01"/></svg></span>Payment History</a>
+        <a class="nav-link" href="#claims"><span class="nav-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></svg></span>My Claims</a>
+        <a class="nav-link" href="#beneficiaries"><span class="nav-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.29 1.51 4.04 3 5.5l7 7Z"/></svg></span>My Beneficiaries</a>
+        <a class="nav-link" href="#requests"><span class="nav-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg></span>My Package Requests</a>
+        <a class="nav-link" href="#packages"><span class="nav-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg></span>Packages</a>
       </nav>
       <div class="sidebar-footer">This portal shows only your own records. For changes, please contact a MAR-MATA employee.</div>
     </aside>
@@ -40,21 +41,16 @@
           <p>Your membership, payments, beneficiaries, and available packages.</p>
         </div>
         <div class="topbar-actions">
-          <button class="ghost-btn" type="button" id="portalNotifBell" style="position:relative;" title="Notifications">
-            <span aria-hidden="true">🔔</span> Notifications
-            <span id="portalNotifBadge" hidden style="position:absolute;top:-6px;right:-6px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#dc2626;color:#fff;font-size:11px;line-height:18px;text-align:center;font-weight:700;">0</span>
-          </button>
           <button class="primary-btn" type="button" id="portalAccountStatementButton">Account Statement &amp; Details</button>
-          <button class="ghost-btn" type="button" id="portalPrintSoaButton">Print my Statement of Account</button>
           <span class="status-pill" data-panel-state="portal">Loading...</span>
         </div>
       </header>
 
       <main class="page">
         <section class="page-grid three-up">
-          <article class="stat-card"><h3>Status</h3><strong data-summary-value="mstatus">--</strong></article>
-          <article class="stat-card"><h3>Total Paid</h3><strong data-summary-value="mpaid">--</strong></article>
-          <article class="stat-card"><h3>Outstanding Balance</h3><strong data-summary-value="mbalance">--</strong></article>
+          <article class="panel stat-card"><h3>Status</h3><strong data-summary-value="mstatus">--</strong></article>
+          <article class="panel stat-card"><h3>Total Paid</h3><strong data-summary-value="mpaid">--</strong></article>
+          <article class="panel stat-card"><h3>Outstanding Balance</h3><strong data-summary-value="mbalance">--</strong></article>
         </section>
 
         <section class="panel" id="notifications" style="margin-top: 1.25rem;">
@@ -65,7 +61,7 @@
           <div class="detail-card">
             <div class="auth-actions" style="justify-content:flex-end;">
               <button class="ghost-btn" type="button" id="notifMarkAllButton">Mark all as read</button>
-              <button class="ghost-btn" type="button" id="notifRefreshButton">Refresh</button>
+              <button class="icon-btn icon-square" type="button" id="notifRefreshButton" aria-label="Refresh" title="Refresh"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg></button>
             </div>
             <div id="portal-notifications-list" style="margin-top:0.5rem;"></div>
           </div>
@@ -178,8 +174,8 @@
                 </select>
               </div>
               <div class="auth-actions">
-                <button class="primary-btn" type="button" id="memberPdsAddButton">Add Entry</button>
-                <button class="ghost-btn" type="button" id="memberPdsRefreshButton">Refresh</button>
+                <button class="primary-btn" type="button" id="memberPdsAddButton"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>Add Entry</button>
+                <button class="icon-btn icon-square" type="button" id="memberPdsRefreshButton" aria-label="Refresh" title="Refresh"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg></button>
               </div>
             </div>
             <div class="table-wrap">
@@ -268,6 +264,8 @@
       </main>
     </div>
   </div>
+
+  <script src="../assets/app-config.js"></script>
 
   <script src="../assets/common.js"></script>
   <script src="../assets/member-portal.js"></script>

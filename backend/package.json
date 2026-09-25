@@ -2,11 +2,12 @@
   "name": "modern-mata-backend",
   "version": "1.0.0",
   "private": true,
-  "description": "FastAPI backend runner for modern-mata",
+  "description": "FastAPI backend runner for Mata Memorial Chapel",
   "scripts": {
-    "start": "python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000 --app-dir .",
-    "dev": "python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000 --app-dir .",
-    "start:lan": "python -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000 --app-dir .",
+    "start": "node ../scripts/run.js python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000 --app-dir .",
+    "dev": "node ../scripts/run.js python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000 --app-dir .",
+    "start:lan": "node ../scripts/run.js python -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000 --app-dir .",
+    "start:public": "node ../scripts/run.js MARMATA_APP_ONLY=1 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --app-dir .",
     "install:py": "pip install -r requirements.txt"
   }
 }

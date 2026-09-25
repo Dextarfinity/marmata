@@ -48,6 +48,10 @@
 
   let activePackageId = null;
   let selectedInclusionId = null;
+  // The top 3 best-selling packages (by member count), used to rank cards from
+  // real sales data rather than a proxy.
+  let topRanked = [];    // [{ name, value, rank }] for ranks 1..3
+  let topRankRows = [];  // their full records, cached for pinning (rank order)
 
   function normalizePackage(row) {
     return {
@@ -75,33 +79,87 @@
     };
   }
 
+  const escHtml = (v) => String(v == null ? '' : v)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+  // "18,500.00" -> "₱18,500" (drop the trailing .00 for whole-peso prices).
+  function pesos(value) {
+    return `₱${String(formatMoney(value)).replace(/\.00$/, '')}`;
+  }
+
+  // Turn the free-text inclusions/description into a short checklist for the card.
+  function deriveFeatures(pkg) {
+    const raw = (pkg.cpackage_inclusions || pkg.cpackage_other_description || '').trim();
+    let items = raw
+      ? raw.split(/\r?\n|;|,|·|•|\|/).map((s) => s.trim()).filter(Boolean)
+      : [];
+    if (!items.length && pkg.cpackage_free) {
+      items = String(pkg.cpackage_free).split(/\r?\n|;|,/).map((s) => s.trim()).filter(Boolean);
+    }
+    return items.slice(0, 5);
+  }
+
+  const CHECK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
+
   function renderPackages(rows) {
     if (!packagesGridBody) {
       return;
     }
 
     if (!rows.length) {
-      packagesGridBody.innerHTML = renderEmptyRow(8, 'No packages found.');
+      packagesGridBody.innerHTML = '<div class="pkg-empty">No packages found.</div>';
       return;
     }
 
-    packagesGridBody.innerHTML = rows.map((row) => `
-      <tr data-package-id="${row.npackage_id}">
-        <td>${row.npackage_id ?? ''}</td>
-        <td>${row.cpackage_name ?? 'N/A'}</td>
-        <td>${formatMoney(row.npackage_price)}</td>
-        <td>${formatMoney(row.cpackage_monthly_amount)}</td>
-        <td>${formatMoney(row.cpackage_quarterly_amount)}</td>
-        <td>${formatMoney(row.cpackage_annual_amount)}</td>
-        <td>${row.inclusion_count ?? 0}</td>
-        <td>
-          <div class="member-row-actions">
-            <button class="ghost-btn" type="button" data-package-select="${row.npackage_id}">View</button>
-            <button class="ghost-btn" type="button" data-package-edit="${row.npackage_id}">Edit</button>
-          </div>
-        </td>
-      </tr>
-    `).join('');
+    // Ranks are reserved for the genuinely most-enrolled packages (by member
+    // count). They're pinned to the front of page one, so the placards are always
+    // accurate and never claimed by a stand-in card.
+    const rankByName = new Map(topRanked.map((t) => [t.name, t]));
+    const RIBBON = { 1: 'Most Popular', 2: '#2 Best Seller', 3: '#3 Best Seller' };
+    const EYEBROW = { 1: 'Featured Package', 2: 'Top Seller', 3: 'Top Seller' };
+
+    packagesGridBody.innerHTML = rows.map((row) => {
+      const rankInfo = rankByName.get(String(row.cpackage_name || '').trim());
+      const rank = rankInfo ? rankInfo.rank : 0;
+      const name = escHtml(row.cpackage_name || 'N/A');
+      const desc = String(row.cpackage_other_description || '').trim();
+      // Prefer real inclusion/description text; when the record has none, fall
+      // back to the concrete data we do have — the payment-plan options and the
+      // inclusion count — so every card still has a meaningful checklist.
+      let features = deriveFeatures(row);
+      if (!features.length) {
+        const terms = [];
+        const m = Number(row.cpackage_monthly_amount || 0);
+        const q = Number(row.cpackage_quarterly_amount || 0);
+        const a = Number(row.cpackage_annual_amount || 0);
+        if (m > 0) terms.push(`Monthly plan — ${pesos(m)}`);
+        if (q > 0) terms.push(`Quarterly plan — ${pesos(q)}`);
+        if (a > 0) terms.push(`Annual plan — ${pesos(a)}`);
+        const inc = Number(row.inclusion_count || 0);
+        terms.push(`${inc} inclusion${inc === 1 ? '' : 's'} included`);
+        features = terms;
+      }
+      const featureItems = features
+        .map((f) => `<li><span class="pkg-check">${CHECK_SVG}</span><span>${escHtml(f)}</span></li>`)
+        .join('');
+      const rankClass = rank === 1 ? ' is-featured' : (rank >= 2 ? ` is-ranked rank-${rank}` : '');
+      const ribbon = rank >= 1 && rank <= 3 ? `<div class="pkg-ribbon rank-${rank}">${RIBBON[rank]}</div>` : '';
+      const eyebrow = EYEBROW[rank] || 'Package';
+      const badge = (rank >= 1 && rank <= 3 && rankInfo.value > 0)
+        ? `<div class="pkg-popular-note rank-${rank}">★ ${Number(rankInfo.value).toLocaleString('en-US')} members enrolled</div>`
+        : '';
+      return `
+        <article class="pkg-card${rankClass}" data-package-id="${row.npackage_id}" role="button" tabindex="0" aria-label="${name}">
+          ${ribbon}
+          <div class="pkg-eyebrow">${eyebrow}</div>
+          <h3 class="pkg-name">${name}</h3>
+          ${badge}
+          <div class="pkg-price">${pesos(row.npackage_price)}</div>
+          ${desc ? `<p class="pkg-desc">${escHtml(desc)}</p>` : ''}
+          <ul class="pkg-features">${featureItems}</ul>
+          <button class="pkg-cta" type="button" data-package-select="${row.npackage_id}">View Package</button>
+        </article>`;
+    }).join('');
   }
 
   function renderInclusions(rows) {
@@ -189,17 +247,47 @@
     setPanelState('packages-list', 'loading', query ? 'Searching packages...' : 'Loading packages...');
 
     try {
-      const [summary, rows] = await Promise.all([
+      const [summary, rows, topRows] = await Promise.all([
         fetchJson('/api/packages/summary'),
         fetchJson(endpoint),
+        fetchJson('/api/dashboard/top-packages?limit=3').catch(() => null),
       ]);
+      if (Array.isArray(topRows) && topRows.length) {
+        topRanked = topRows.slice(0, 3).map((r, i) => ({
+          name: String(r.label || '').trim(),
+          value: Number(r.value || 0),
+          rank: i + 1,
+        }));
+      }
+      // Cache each top-seller's full record once, so the top 3 can be pinned to
+      // the front even when they live on later pages by recency.
+      if (topRanked.length && !topRankRows.length) {
+        const fetched = [];
+        for (const t of topRanked) {
+          try {
+            const found = await fetchJson(`/api/packages/recent?limit=8&q=${encodeURIComponent(t.name)}`);
+            const match = (found || []).map(normalizePackage)
+              .find((r) => String(r.cpackage_name || '').trim() === t.name);
+            if (match) fetched.push(match);
+          } catch (_) { /* skip this one */ }
+        }
+        topRankRows = fetched;
+      }
       if (packagesPager) packagesPager.setCount((rows || []).length);
 
       setSummaryValue('total_packages', summary.total_packages ?? 0);
       setSummaryValue('total_inclusions', summary.total_inclusions ?? 0);
       setSummaryValue('total_categories', summary.total_categories ?? 0);
 
-      const normalizedRows = (rows || []).map(normalizePackage);
+      let normalizedRows = (rows || []).map(normalizePackage);
+      // Pin the top 3 best-sellers to the front of the first unfiltered page (in
+      // rank order) so their placards are always visible, removing any natural
+      // duplicate further down the list.
+      const onFirstPage = !query && (!packagesPager || packagesPager.offset === 0);
+      if (onFirstPage && topRankRows.length) {
+        const topIds = new Set(topRankRows.map((r) => r.npackage_id));
+        normalizedRows = [...topRankRows, ...normalizedRows.filter((r) => !topIds.has(r.npackage_id))];
+      }
       renderPackages(normalizedRows);
 
       const params = new URLSearchParams(window.location.search);
@@ -413,9 +501,20 @@
         return;
       }
 
-      const row = event.target.closest('tr[data-package-id]');
-      if (row) {
-        await loadPackageDetail(row.dataset.packageId);
+      const card = event.target.closest('[data-package-id]');
+      if (card) {
+        await loadPackageDetail(card.dataset.packageId);
+        openPackagePanel('Package');
+      }
+    });
+
+    // Keyboard access: the cards are role="button" so Enter/Space open them.
+    packagesGridBody.addEventListener('keydown', async (event) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      const card = event.target.closest('[data-package-id]');
+      if (card) {
+        event.preventDefault();
+        await loadPackageDetail(card.dataset.packageId);
         openPackagePanel('Package');
       }
     });

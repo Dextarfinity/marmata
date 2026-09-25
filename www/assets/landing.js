@@ -44,6 +44,127 @@
     onScroll();
   }
 
+  // Assigned by the certificate-viewer block below; re-invoked after the live
+  // legality list replaces the built-in cards.
+  let wireCertButtons = () => {};
+
+  // Legality cards are served from the database so an admin can renew a permit
+  // in Master Data without anyone editing markup or shipping a new build. The
+  // markup already in the page is the offline fallback: if the API cannot be
+  // reached (no server, no signal) the visitor still sees the documents that
+  // were current when the app was built, rather than an empty section.
+  async function loadLegalities() {
+    const host = document.getElementById('legalityGroups');
+    if (!host) return;
+
+    const base = (window.MARMATA_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\/$/, '');
+    const headers = { Accept: 'application/json' };
+    if (window.MARMATA_APP_KEY) headers['X-Marmata-App-Key'] = window.MARMATA_APP_KEY;
+
+    let rows;
+    try {
+      const res = await fetch(`${base}/api/public/legalities`, { headers });
+      if (!res.ok) return;               // keep the built-in cards
+      rows = await res.json();
+    } catch (_) {
+      return;                            // offline — keep the built-in cards
+    }
+    if (!Array.isArray(rows) || !rows.length) return;
+
+    const esc = (v) => String(v == null ? '' : v)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+    // Preserve the order the admin set, grouping by entity as they appear.
+    const groups = [];
+    rows.forEach((row) => {
+      let group = groups.find((g) => g.entity === row.centity);
+      if (!group) {
+        group = { entity: row.centity, note: row.centity_note, items: [] };
+        groups.push(group);
+      }
+      group.items.push(row);
+    });
+
+    host.innerHTML = groups.map((group) => `
+      <div class="lp-cert-group">
+        <h3 class="lp-cert-group-title">${esc(group.entity)} <span>${esc(group.note || '')}</span></h3>
+        <div class="lp-legal-grid">
+          ${group.items.map((item) => {
+            const src = `${base}/api/public/legalities/${item.nlegal_id}/image`;
+            const title = `${item.ctitle} — ${item.centity}`;
+            const thumb = item.has_image
+              ? `<button class="lp-cert-thumb" type="button" data-cert="${esc(src)}" data-cert-title="${esc(title)}">
+                   <img src="${esc(src)}" alt="${esc(title)}" loading="lazy" /></button>`
+              : '';
+            return `
+              <article class="lp-legal-card lp-cert">
+                ${thumb}
+                <div class="lp-legal-badge">${esc(item.cbadge || '')}</div>
+                <h3>${esc(item.ctitle)}</h3>
+                <p>${esc(item.cdescription || '')}</p>
+                <span class="lp-legal-no">${esc(item.creference || '')}</span>
+                <span class="lp-cert-valid">${esc(item.cvalidity || '')}</span>
+              </article>`;
+          }).join('')}
+        </div>
+      </div>`).join('');
+
+    wireCertButtons();
+  }
+
+  // Runs after the viewer is wired, so freshly rendered cards get click handlers.
+  loadLegalities();
+
+  // Certificate viewer — opens the full scan of a permit so a visitor can
+  // actually read the reference numbers and dates rather than squint at a card.
+  const certViewer = document.getElementById('certViewer');
+  if (certViewer) {
+    const certImage = document.getElementById('certViewerImage');
+    const certCaption = document.getElementById('certViewerCaption');
+    let lastFocused = null;
+
+    function openCert(src, title) {
+      lastFocused = document.activeElement;
+      certImage.src = src;
+      certImage.alt = title;
+      certCaption.textContent = title;
+      certViewer.removeAttribute('hidden');
+      document.body.style.overflow = 'hidden';
+      certViewer.querySelector('[data-cert-close]').focus();
+    }
+
+    function closeCert() {
+      certViewer.setAttribute('hidden', '');
+      // Release the (large) decoded image rather than holding it in memory.
+      certImage.removeAttribute('src');
+      document.body.style.overflow = '';
+      if (lastFocused) lastFocused.focus();
+    }
+
+    // Re-runnable: the cards are re-rendered once the live list arrives.
+    wireCertButtons = () => {
+      root.querySelectorAll('[data-cert]').forEach((button) => {
+        if (button.dataset.certWired) return;
+        button.dataset.certWired = '1';
+        button.addEventListener('click', () => {
+          openCert(button.dataset.cert, button.dataset.certTitle || 'Certificate');
+        });
+      });
+    };
+    wireCertButtons();
+
+    certViewer.addEventListener('click', (event) => {
+      // Backdrop or the close button — but not the image itself.
+      if (event.target.closest('[data-cert-close]') || !event.target.closest('.lp-cert-figure')) {
+        closeCert();
+      }
+    });
+
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !certViewer.hasAttribute('hidden')) closeCert();
+    });
+  }
+
   // Scroll-reveal: sections and cards start hidden and ease in as they enter
   // the viewport. Classes are added here (never in the HTML) so that if JS is
   // disabled the content simply shows normally with no hidden state.

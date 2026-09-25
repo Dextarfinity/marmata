@@ -611,7 +611,7 @@
 
     const body = `
       <div class="head">
-        <h1>MAR MATA II FUNERAL LAY AWAY</h1>
+        <h1>MATA MEMORIAL CHAPEL</h1>
         <h2>STATEMENT OF ACCOUNT</h2>
       </div>
       <div class="meta">
@@ -696,7 +696,7 @@
     const body = `
       <div class="head">
         ${isRendered ? '<div class="status-stamp">Rendered</div>' : ''}
-        <h1>MAR MATA II FUNERAL LAY AWAY</h1>
+        <h1>MATA MEMORIAL CHAPEL</h1>
         <h2>ACCOUNT STATEMENT &amp; DETAILS</h2>
       </div>
       <div class="meta">

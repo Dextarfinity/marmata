@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Splash background. White to match the logo artwork, which is supplied on
+         a white plate, so the icon sits on the same field edge to edge. -->
+    <color name="splashBackground">#FFFFFF</color>
+</resources>

@@ -414,6 +414,10 @@
 
     const recordId = selectButton?.dataset.masterSelect || editButton?.dataset.masterEdit || row?.dataset.recordId;
     if (recordId) {
+      if (row) {
+        masterDataGridBody.querySelectorAll('tr.is-selected').forEach((tr) => tr.classList.remove('is-selected'));
+        row.classList.add('is-selected');
+      }
       await loadEntity(activeEntityKey, recordId);
       openMasterPanel('Edit record');
     }

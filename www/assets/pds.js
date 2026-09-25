@@ -69,7 +69,7 @@
     pdsEditSuffix: 'suffix',
     pdsEditBirthdate: 'birthdate',
     pdsEditGender: 'cgender',
-    pdsEditCivilStatus: 'status',
+    pdsEditCivilStatus: 'ccivil_status',
     pdsEditCitizenship: 'ccitizenship',
     pdsEditPlace: 'cplaceofbirth',
     pdsEditHeight: 'cheight',
@@ -205,9 +205,11 @@
       await loadPds();
     } catch (error) {
       console.error(error);
+      // Show the server's reason -- the once-a-month lock returns a 429 whose
+      // detail names the last edit date, which is the whole explanation.
       const message = String(error && error.message).includes('401')
         ? 'Save failed: an employee login is required to edit the PDS.'
-        : 'Unable to save personal information.';
+        : (error && error.detail) || 'Unable to save personal information.';
       pdsFeedback(message, true);
       toast(message, { type: 'error' });
     }
@@ -239,7 +241,7 @@
     setFieldValue('pds-birthdate', formatDate(profile.birthdate));
     setFieldValue('pds-place', profile.cplaceofbirth || 'N/A');
     setFieldValue('pds-gender', profile.cgender || 'N/A');
-    setFieldValue('pds-civil-status', profile.status || 'N/A');
+    setFieldValue('pds-civil-status', profile.ccivil_status || 'N/A');
     setFieldValue('pds-citizenship', profile.ccitizenship || 'N/A');
     setFieldValue('pds-height', profile.cheight || 'N/A');
     setFieldValue('pds-weight', profile.cweight || 'N/A');

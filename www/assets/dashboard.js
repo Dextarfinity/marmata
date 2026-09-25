@@ -7,7 +7,12 @@
     if (!isAgent) return;
     // The dashboard numbers are already scoped to the agent server-side; relabel
     // them so it's clear they are personal, and reveal the commission tile.
-    const relabel = { total_members: 'My Members', total_collections: 'My Collections', total_collection_amount: 'My Collections Amount' };
+    const relabel = {
+      total_members: 'My Members',
+      total_collections: 'My Collections',
+      old_members: 'My Old Members',
+      new_members: 'My New Members',
+    };
     Object.entries(relabel).forEach(([key, label]) => {
       const el = document.querySelector(`[data-summary-value="${key}"]`);
       const span = el && el.parentElement && el.parentElement.querySelector('span');
@@ -75,7 +80,8 @@
       setSummaryValue('new_members_year', summary.new_members_year ?? 0);
       setSummaryValue('total_packages', summary.total_packages ?? 0);
       setSummaryValue('total_collections', summary.total_collections ?? 0);
-      setSummaryValue('total_collection_amount', formatMoney(summary.total_collection_amount));
+      setSummaryValue('old_members', summary.old_members ?? 0);
+      setSummaryValue('new_members', summary.new_members ?? 0);
       setSummaryValue('received_payments', summary.received_payments ?? 0);
       setSummaryValue('pending_payments', summary.pending_payments ?? 0);
       setSummaryValue('rendered_members', summary.rendered_members ?? 0);

@@ -2,18 +2,19 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:8000 http://localhost:8000 http: https:; img-src 'self' data:;" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:8000 http://localhost:8000 http: https:; img-src 'self' data: https: http:;" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Member Login</title>
+  <link rel="icon" type="image/png" href="../assets/img/mata.png" />
   <link rel="stylesheet" href="../assets/system.css" />
 </head>
 <body class="entry-page member-auth" data-view="member-login">
   <div class="entry-shell">
     <header class="entry-topbar">
       <div class="entry-brand">
-        <div class="entry-brand-mark">MM</div>
+        <div class="entry-brand-mark"><img class="brand-logo" src="../assets/img/mata.png" alt="Mata Memorial Chapel" /></div>
         <div class="entry-brand-copy">
-          <h1>MAR MATA II</h1>
+          <h1>Mata Memorial Chapel</h1>
           <p>Member access portal</p>
         </div>
       </div>
@@ -57,7 +58,10 @@
             </div>
             <div class="auth-field">
               <label for="memberPassword">Password (Birth Date)</label>
-              <input class="auth-input" id="memberPassword" name="memberPassword" type="text" placeholder="YYYY-MM-DD" autocomplete="current-password" />
+              <div class="auth-password">
+                <input class="auth-input" id="memberPassword" name="memberPassword" type="password" placeholder="YYYY-MM-DD" autocomplete="current-password" />
+                <button class="auth-password-toggle" type="button" data-password-toggle="memberPassword" aria-label="Show password" aria-pressed="false"></button>
+              </div>
             </div>
             <div class="auth-actions">
               <button class="primary-btn" type="submit">Access My Records</button>
@@ -71,6 +75,8 @@
       </section>
     </main>
   </div>
+
+  <script src="../assets/app-config.js"></script>
 
   <script src="../assets/common.js"></script>
   <script src="../assets/member-login.js"></script>

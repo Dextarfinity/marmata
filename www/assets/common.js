@@ -1,15 +1,16 @@
 (function () {
   // ===========================================================================
-  // Backend address.
-  //   • Desktop / browser: the backend runs on the same machine -> localhost.
-  //   • MOBILE (Android): the phone is NOT the server, so localhost won't work.
-  //     Set MOBILE_API_BASE_URL to your backend PC's LAN address, e.g.
-  //     'http://192.168.1.20:8000', then run `npm run android:sync` and rebuild.
-  //     (Find the IP with `ipconfig` on the PC; both devices must share Wi-Fi,
-  //      and the backend must run with --host 0.0.0.0 with port 8000 allowed
-  //      through the firewall.)
+  // Backend address, in priority order:
+  //   1. window.MARMATA_API_BASE_URL  — set in assets/app-config.js (gitignored).
+  //      This is how a released build points at https://matamemorial.com.
+  //   2. MOBILE_API_BASE_URL          — LAN fallback for on-Wi-Fi development.
+  //   3. localhost                    — desktop dev, backend on this machine.
+  //
+  // A released build ships app-config.js, so both desktop and Android reach the
+  // office server over the internet via Cloudflare Tunnel — no LAN IP, no need
+  // to be on the same Wi-Fi, and TLS end to end.
   // ===========================================================================
-  const MOBILE_API_BASE_URL = 'http://192.168.0.101:8000'; // this PC's LAN IP (from ipconfig); update if it changes
+  const MOBILE_API_BASE_URL = 'http://192.168.0.101:8000'; // dev-only LAN fallback (from ipconfig)
 
   const IS_NATIVE = !!(window.Capacitor
     && (typeof window.Capacitor.isNativePlatform === 'function'
@@ -21,6 +22,9 @@
     || (IS_NATIVE && MOBILE_API_BASE_URL)
     || 'http://127.0.0.1:8000'
   ).replace(/\/$/, '');
+
+  // Shipped with released builds via app-config.js; empty during local dev.
+  const APP_KEY = window.MARMATA_APP_KEY || '';
 
   function qs(selector, scope = document) {
     return scope.querySelector(selector);
@@ -95,6 +99,12 @@
       headers['Content-Type'] = 'application/json';
     }
 
+    // Identifies this request as coming from the MARMATA app. The public
+    // deployment (MARMATA_APP_ONLY=1) refuses /api traffic without it.
+    if (APP_KEY && !headers['X-Marmata-App-Key']) {
+      headers['X-Marmata-App-Key'] = APP_KEY;
+    }
+
     // Attach the current bearer token so gated (write) endpoints authorize.
     if (!headers.Authorization && !headers.authorization) {
       const token = getSessionToken();
@@ -119,7 +129,39 @@
       }
 
       if (!response.ok) {
-        throw new Error(`Request failed: ${response.status}`);
+        // Surface what the server actually said. Throwing only the status code
+        // meant every failed save read "Request failed: 400" and the user had
+        // no idea which field to fix.
+        let detail = '';
+        try {
+          const body = await response.json();
+          if (typeof body === 'string') {
+            detail = body;
+          } else if (typeof body?.detail === 'string') {
+            detail = body.detail;
+          } else if (Array.isArray(body?.detail)) {
+            // FastAPI validation errors: [{ loc: [...], msg: '...' }, ...]
+            detail = body.detail
+              .map((item) => {
+                const field = Array.isArray(item?.loc) ? item.loc[item.loc.length - 1] : '';
+                return field ? `${field}: ${item.msg}` : item?.msg;
+              })
+              .filter(Boolean)
+              .join('; ');
+          }
+        } catch (parseError) {
+          // Body was empty or not JSON — fall back to the status code below.
+        }
+
+        // The status stays inside the message on purpose: pages branch on
+        // `error.message.includes('403')` in ~40 places. Leading with the
+        // detail makes the text useful without breaking any of them.
+        const err = new Error(
+          detail ? `${detail} (HTTP ${response.status})` : `Request failed: ${response.status}`
+        );
+        err.status = response.status;
+        err.detail = detail;
+        throw err;
       }
 
       return await response.json();
@@ -199,6 +241,21 @@
 
     element.dataset.state = state;
     element.textContent = message;
+
+    // Reset any pending auto-hide and make the pill visible again.
+    if (element._fadeTimer) { clearTimeout(element._fadeTimer); element._fadeTimer = null; }
+    if (element._hideTimer) { clearTimeout(element._hideTimer); element._hideTimer = null; }
+    element.hidden = false;
+    element.classList.remove('is-autohide');
+
+    // A "ready" pill is a transient confirmation: flash it so the user sees the
+    // data loaded, then fade it out so the header stays clean.
+    if (state === 'ready') {
+      element._fadeTimer = setTimeout(() => {
+        element.classList.add('is-autohide');
+        element._hideTimer = setTimeout(() => { element.hidden = true; }, 320);
+      }, 2500);
+    }
   }
 
   function setSummaryValue(key, value) {
@@ -333,6 +390,23 @@
     window.addEventListener('pageshow', () => root.classList.remove('page-leaving'));
   }
 
+  // Anchor a fixed activity/notification panel directly under its bell button so
+  // it drops straight down from the icon (right edges aligned) and never overlaps
+  // the bell — the same relationship the profile menu has with its avatar. On
+  // narrow screens the CSS full-width layout is left in charge.
+  function positionActivityPanel(bell, panel) {
+    if (window.innerWidth <= 600) {
+      panel.style.top = '';
+      panel.style.right = '';
+      panel.style.left = '';
+      return;
+    }
+    const rect = bell.getBoundingClientRect();
+    panel.style.top = `${Math.round(rect.bottom + 8)}px`;
+    panel.style.right = `${Math.max(8, Math.round(window.innerWidth - rect.right))}px`;
+    panel.style.left = 'auto';
+  }
+
   // ---------------------------------------------------------------------------
   // Activity feed — a bell in the top bar with a badge for new system activity
   // and a dropdown panel listing what everyone has been doing. Injected on every
@@ -375,13 +449,21 @@
       const cap = window.Capacitor;
       return (cap && cap.Plugins && cap.Plugins.LocalNotifications) || null;
     }
+    // Electron desktop: the main process raises the toast so Windows attributes it
+    // to MARMATA and keeps it in the notification panel (a file:// renderer using
+    // the Web Notification API gets attributed to Electron and dropped).
+    function desktopBridge() {
+      const d = window.marmataDesktop;
+      return (d && typeof d.notify === 'function') ? d : null;
+    }
     function webSupported() {
       return typeof window.Notification === 'function';
     }
     function isSupported() {
-      return !!capPlugin() || webSupported();
+      return !!desktopBridge() || !!capPlugin() || webSupported();
     }
     async function ensurePermission() {
+      if (desktopBridge()) return true;
       const ln = capPlugin();
       if (ln) {
         try {
@@ -404,12 +486,21 @@
       return false;
     }
     function permissionState() {
+      if (desktopBridge()) return 'granted';
       if (capPlugin()) return 'capacitor';
       if (webSupported()) return Notification.permission;
       return 'unsupported';
     }
     async function send(title, body, opts) {
       const options = opts || {};
+      const desktop = desktopBridge();
+      if (desktop) {
+        try {
+          if (await desktop.notify(title, body)) return true;
+        } catch (error) {
+          /* fall through to the web path */
+        }
+      }
       const ln = capPlugin();
       if (ln) {
         try {
@@ -469,8 +560,15 @@
     bell.className = 'icon-btn activity-bell';
     bell.setAttribute('data-activity-bell', '');
     bell.setAttribute('aria-label', 'Notifications');
-    bell.innerHTML = '<span class="activity-bell-glyph" aria-hidden="true">🔔</span><span class="activity-badge" data-activity-badge hidden></span>';
-    actions.insertBefore(bell, actions.firstChild);
+    bell.innerHTML = '<span class="activity-bell-glyph" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></svg></span><span class="activity-badge" data-activity-badge hidden></span>';
+    // Sit the bell right beside the profile control (after the date | divider),
+    // so the order reads: date · | · bell · profile avatar.
+    const bellAnchor = qs('.profile', actions) || qs('.topbar-sep', actions);
+    if (bellAnchor) {
+      actions.insertBefore(bell, bellAnchor);
+    } else {
+      actions.insertBefore(bell, actions.firstChild);
+    }
 
     const panel = document.createElement('div');
     panel.className = 'activity-panel';
@@ -587,7 +685,7 @@
 
         const top = others[0];
         const extra = others.length - 1;
-        const title = others.length === 1 ? 'MARMATA — New activity' : `MARMATA — ${others.length} new activities`;
+        const title = others.length === 1 ? 'Mata Memorial Chapel — New activity' : `Mata Memorial Chapel — ${others.length} new activities`;
         const body = extra > 0
           ? `${top.action} · ${top.actor} +${extra} more`
           : `${top.action} · ${top.actor}`;
@@ -599,6 +697,7 @@
 
     function openPanel() {
       panel.removeAttribute('hidden');
+      positionActivityPanel(bell, panel);
       requestAnimationFrame(() => panel.classList.add('is-open'));
       loadList();
     }
@@ -621,13 +720,20 @@
         closePanel();
       }
     });
+    // Capture phase: closes the panel on any outside click — including the profile
+    // button, whose own handler calls stopPropagation() and would otherwise block
+    // a bubble-phase listener. So clicking the profile closes the bell (and the
+    // profile's own capture handler closes the profile when the bell is clicked).
     document.addEventListener('click', (event) => {
       if (!panel.hasAttribute('hidden') && !panel.contains(event.target) && !event.target.closest('[data-activity-bell]')) {
         closePanel();
       }
-    });
+    }, true);
     document.addEventListener('keydown', (event) => {
       if (event.key === 'Escape' && !panel.hasAttribute('hidden')) closePanel();
+    });
+    window.addEventListener('resize', () => {
+      if (!panel.hasAttribute('hidden')) positionActivityPanel(bell, panel);
     });
 
     // Ask for OS notification permission up front (Electron grants silently;
@@ -663,8 +769,15 @@
     bell.className = 'icon-btn activity-bell';
     bell.setAttribute('data-activity-bell', '');
     bell.setAttribute('aria-label', 'Notifications');
-    bell.innerHTML = '<span class="activity-bell-glyph" aria-hidden="true">🔔</span><span class="activity-badge" data-activity-badge hidden></span>';
-    actions.insertBefore(bell, actions.firstChild);
+    bell.innerHTML = '<span class="activity-bell-glyph" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></svg></span><span class="activity-badge" data-activity-badge hidden></span>';
+    // Sit the bell right beside the profile control (after the date | divider),
+    // so the order reads: date · | · bell · profile avatar.
+    const bellAnchor = qs('.profile', actions) || qs('.topbar-sep', actions);
+    if (bellAnchor) {
+      actions.insertBefore(bell, bellAnchor);
+    } else {
+      actions.insertBefore(bell, actions.firstChild);
+    }
 
     const panel = document.createElement('div');
     panel.className = 'activity-panel';
@@ -745,7 +858,7 @@
         try { localStorage.setItem('marmata.staffNotifiedId', String(lastNotifiedId)); } catch (e) { /* ignore */ }
         if (!fresh.length) return;
         const top = fresh[0];
-        const title = fresh.length === 1 ? 'MARMATA — Notification' : `MARMATA — ${fresh.length} new notifications`;
+        const title = fresh.length === 1 ? 'Mata Memorial Chapel — Notification' : `Mata Memorial Chapel — ${fresh.length} new notifications`;
         deviceNotify.send(title, `${top.ctitle}${top.cmessage ? ' · ' + top.cmessage : ''}`, { onClick: openPanel });
       } catch (error) { /* silent */ }
     }
@@ -760,6 +873,7 @@
 
     function openPanel() {
       panel.removeAttribute('hidden');
+      positionActivityPanel(bell, panel);
       requestAnimationFrame(() => panel.classList.add('is-open'));
       loadList();
     }
@@ -780,13 +894,20 @@
       const linkItem = event.target.closest('[data-staff-link]');
       if (linkItem) { window.location.href = linkItem.getAttribute('data-staff-link'); }
     });
+    // Capture phase: closes the panel on any outside click — including the profile
+    // button, whose own handler calls stopPropagation() and would otherwise block
+    // a bubble-phase listener. So clicking the profile closes the bell (and the
+    // profile's own capture handler closes the profile when the bell is clicked).
     document.addEventListener('click', (event) => {
       if (!panel.hasAttribute('hidden') && !panel.contains(event.target) && !event.target.closest('[data-activity-bell]')) {
         closePanel();
       }
-    });
+    }, true);
     document.addEventListener('keydown', (event) => {
       if (event.key === 'Escape' && !panel.hasAttribute('hidden')) closePanel();
+    });
+    window.addEventListener('resize', () => {
+      if (!panel.hasAttribute('hidden')) positionActivityPanel(bell, panel);
     });
 
     deviceNotify.ensurePermission().catch(() => {});
@@ -802,16 +923,54 @@
   const SESSION_KEY = 'marmata.session';
   const INTERNAL_VIEWS = ['dashboard', 'members', 'beneficiaries', 'collections', 'claims', 'packages', 'package-requests', 'assignments', 'employees', 'po', 'master-data', 'pds', 'member-portal'];
 
+  // Page labels shown on the sidebar-toggle button (match the sidebar wording).
+  const VIEW_LABELS = {
+    dashboard: 'Dashboard',
+    members: 'Members',
+    beneficiaries: 'Beneficiaries',
+    collections: 'Collections',
+    claims: 'Claims CRC',
+    packages: 'Packages',
+    'package-requests': 'Package Requests',
+    assignments: 'Plan Assignment',
+    employees: 'Employees',
+    po: 'Purchase Orders',
+    'master-data': 'Master Data',
+    pds: 'My Account',
+    'member-portal': 'My Portal',
+  };
+
+  // Label the sidebar-toggle button with the current page, keeping a hamburger
+  // glyph so it still reads as a menu toggle.
+  function setMenuButtonLabel(view) {
+    const btn = qs('[data-menu-toggle]');
+    if (!btn) return;
+    const label = VIEW_LABELS[view] || 'Menu';
+    // A burger glyph, not the page name: the name made this square icon button
+    // as wide as its text, which overflowed the screen edge on phones and
+    // pushed the bell and avatar onto a second row. The page name is already
+    // shown next to it in the title, so repeating it here bought nothing.
+    btn.textContent = '☰';
+    btn.classList.add('is-burger');
+    btn.setAttribute('aria-label', label + ' — toggle menu');
+    btn.setAttribute('title', 'Toggle sidebar');
+  }
+
   // Which views each role may open (page-level access control).
   const ROLE_VIEWS = {
     admin: ['dashboard', 'members', 'beneficiaries', 'collections', 'claims', 'packages', 'package-requests', 'assignments', 'employees', 'po', 'master-data', 'pds', 'member-portal'],
-    employee: ['dashboard', 'members', 'beneficiaries', 'collections', 'claims', 'packages', 'package-requests', 'assignments', 'po', 'pds'],
-    agent: ['dashboard', 'members', 'collections', 'claims', 'packages', 'package-requests', 'pds'],
+    // 'employee-accounts' is deliberately employee-only: the office opens
+    // accounts for new hires there without reaching the full Employees screen.
+    employee: ['dashboard', 'members', 'beneficiaries', 'collections', 'claims', 'packages', 'package-requests', 'assignments', 'employees', 'po', 'pds', 'employee-accounts'],
+    agent: ['dashboard', 'members', 'collections', 'claims', 'packages', 'pds'],
+    // Agents who also collect: same reach as an agent. Without this entry the
+    // role fell through to an empty allow-list and bounced off every page.
+    agent_collector: ['dashboard', 'members', 'collections', 'claims', 'packages', 'pds'],
     collector: ['dashboard', 'members', 'beneficiaries', 'collections', 'claims', 'packages', 'pds'],
     member: ['member-portal'],
   };
   // Where each role lands / gets sent when it hits a page it may not open.
-  const ROLE_HOME = { admin: 'dashboard.html', employee: 'dashboard.html', agent: 'dashboard.html', collector: 'dashboard.html', member: 'member-portal.html' };
+  const ROLE_HOME = { admin: 'dashboard.html', employee: 'dashboard.html', agent: 'dashboard.html', agent_collector: 'dashboard.html', collector: 'dashboard.html', member: 'member-portal.html' };
 
   function sessionRole(session) {
     if (!session) return null;
@@ -821,7 +980,7 @@
   }
 
   // Standardized role titles used across the UI.
-  const ROLE_TITLES = { admin: 'Admin', employee: 'Regular Employee', agent: 'Agent', collector: 'Collector', member: 'Member' };
+  const ROLE_TITLES = { admin: 'Admin', employee: 'Regular Employee', agent: 'Agent', agent_collector: 'Collector', collector: 'Collector', member: 'Member' };
   function roleLabel(role) {
     return ROLE_TITLES[role] || 'User';
   }
@@ -864,6 +1023,9 @@
     if (session.isAdmin) {
       return true;
     }
+    if (['agent', 'agent_collector', 'collector'].includes(sessionRole(session))) {
+      return false;
+    }
     return Array.isArray(session.permissions) && session.permissions.includes(permission);
   }
 
@@ -880,11 +1042,238 @@
         }
       }
     });
+    guardDestructiveControls(scope);
   }
 
-  function logout() {
+  // Roles that may never delete shared records. Mirrors _NO_DELETE_ROLES in the
+  // backend, which is what actually enforces this -- hiding a button only keeps
+  // the screen honest, it is not the security boundary.
+  const NO_DELETE_ROLES = ['agent', 'agent_collector', 'collector', 'member'];
+
+  function canDelete() {
+    const session = getSession();
+    if (!session) return false;
+    if (session.isAdmin) return true;
+    return !NO_DELETE_ROLES.includes(sessionRole(session));
+  }
+
+  // Every control that destroys a shared record. Rows are re-rendered constantly,
+  // so these are matched by attribute rather than guarded at each render site.
+  // A member's own PDS rows are deliberately absent: managing your own profile
+  // is self-service, and the backend allows it.
+  const DESTRUCTIVE_SELECTOR = [
+    '[data-destructive]',
+    '[data-delete-or]',
+    '[data-member-delete]',
+    '[data-remove-payment]',
+    '[data-pkg-delete]',
+    '[data-legal-delete]',
+    '[data-po-delete]',
+    '[data-item-delete]',
+    '[data-user-delete]',
+    '#masterDataDeleteButton',
+    '#claimDeleteButton',
+  ].join(',');
+  // Deliberately absent: [data-section-delete] and [data-member-section-delete].
+  // Those remove rows from the signed-in person's own Personal Data Sheet, which
+  // is self-service -- the backend scopes them to the caller's own record.
+
+  // Not deletions, but still office decisions rather than field ones: marking a
+  // plan as Rendered ends the member's contract. Matches the "/status" and
+  // "/receive" locks the backend applies to the same roles.
+  const OFFICE_ONLY_SELECTOR = ['[data-office-only]', '[data-pkg-render]'].join(',');
+
+  const READ_ONLY_ACTION_SELECTOR = [
+    '#addCollectionButton',
+    '#claimAddButton',
+    '#claimImportButton',
+  ].join(',');
+
+  // Editing an existing shared record. Field roles enrol members and record
+  // payments; correcting a record afterwards is the office's job, which is what
+  // _AGENT_WRITE_ROUTES enforces server-side.
+  const EDIT_SELECTOR = [
+    '[data-member-edit]',
+    '[data-emp-edit]',
+    '[data-emp-role]',
+    '[data-legal-edit]',
+    '[data-po-edit]',
+    '[data-editable-record]',
+    '#updateCollectionButton',
+    '#markReceivedButton',
+    '#fullPaymentCertButton',
+    '#claimEditButton',
+    '#claimsForm input',
+    '#claimsForm select',
+    '#claimsForm textarea',
+    '#claimsForm button[type="submit"]',
+  ].join(',');
+
+  // Roles that may not edit shared records. Collectors are payment-only and
+  // agents are enrol-and-collect only; both are otherwise read-only.
+  const NO_EDIT_ROLES = ['agent', 'agent_collector', 'collector', 'member'];
+
+  function canEditRecords() {
+    const session = getSession();
+    if (!session) return false;
+    if (session.isAdmin) return true;
+    return !NO_EDIT_ROLES.includes(sessionRole(session));
+  }
+
+  function denyControl(node, message) {
+    if (node.dataset.roleGuarded === '1') return;
+    node.dataset.roleGuarded = '1';
+    node.disabled = true;
+    node.classList.add('is-denied');
+    node.setAttribute('aria-disabled', 'true');
+    node.title = message;
+    // Anchors and non-button elements ignore `disabled`, so stop the click too.
+    node.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      toast(message, { type: 'error' });
+    }, true);
+  }
+
+  function guardDestructiveControls(scope = document) {
+    const canDeleteNow = canDelete();
+    const canEditNow = canEditRecords();
+    if (canDeleteNow && canEditNow) return;
+    const root = scope || document;
+    const collect = (selector) => {
+      const nodes = qsa(selector, root);
+      if (root.matches?.(selector)) nodes.push(root);
+      return nodes;
+    };
+    if (!canDeleteNow) {
+      collect(DESTRUCTIVE_SELECTOR).forEach((node) => denyControl(node, 'Your role cannot delete records'));
+      collect(OFFICE_ONLY_SELECTOR).forEach((node) => denyControl(node, 'Only a regular employee or admin can do this'));
+    }
+    if (!canEditNow) {
+      collect(EDIT_SELECTOR).forEach((node) => denyControl(node, 'Your role is view-only; ask a regular employee or administrator to make changes'));
+      collect(READ_ONLY_ACTION_SELECTOR).forEach((node) => denyControl(node, 'Your role is view-only; ask a regular employee or administrator to create records'));
+    }
+  }
+
+  async function logout() {
+    const ok = await modal.confirm({
+      title: 'Log out?',
+      message: 'Are you sure you want to log out of Mata Memorial Chapel?',
+      confirmText: 'Log out',
+      cancelText: 'Stay signed in',
+      danger: true,
+    });
+    if (!ok) return;
     clearSession();
     window.location.href = 'landing.html';
+  }
+
+  // Initials for the avatar, e.g. "Marietto Kingsley Mata" -> "MM".
+  function getInitials(name) {
+    const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+    if (!parts.length) return 'U';
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return (parts[0][0] + parts[parts.length > 2 ? 1 : parts.length - 1][0]).toUpperCase();
+  }
+
+  const PROFILE_ICONS = {
+    caret: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
+    user: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></svg>',
+    home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg>',
+    logout: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg>',
+  };
+
+  // Builds the top-bar profile control: an avatar button that opens a dropdown
+  // with the signed-in identity, quick links, and logout. CSP-safe (listeners,
+  // no inline handlers). Replaces the old identity pill + separate logout button.
+  function buildProfileMenu(session, role) {
+    const roleTitle = roleLabel(role);
+    const roleLine = session.position && session.position !== roleTitle
+      ? `${roleTitle} · ${session.position}`
+      : roleTitle;
+    const name = session.name || 'Signed in';
+    const initials = getInitials(name);
+    const accountHref = role === 'member' ? 'member-portal.html#profile' : 'pds.html';
+    const homeHref = ROLE_HOME[role] || 'landing.html';
+
+    const wrap = document.createElement('div');
+    wrap.className = 'profile';
+    wrap.setAttribute('data-profile', '');
+    wrap.innerHTML = `
+      <button class="profile-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Account menu" data-profile-toggle>
+        <span class="profile-avatar">${escapeHtml(initials)}</span>
+        <span class="profile-caret">${PROFILE_ICONS.caret}</span>
+      </button>
+      <div class="profile-menu" role="menu" data-profile-menu hidden>
+        <div class="profile-menu-head">
+          <span class="profile-avatar lg">${escapeHtml(initials)}</span>
+          <div class="profile-menu-id">
+            <div class="profile-menu-name">${escapeHtml(name)}</div>
+            <div class="profile-menu-role">${escapeHtml(roleLine)}</div>
+          </div>
+        </div>
+        <div class="profile-menu-sep"></div>
+        <a class="profile-menu-item" role="menuitem" href="${accountHref}">${PROFILE_ICONS.user}<span>My Account</span></a>
+        <a class="profile-menu-item" role="menuitem" href="${homeHref}">${PROFILE_ICONS.home}<span>Home</span></a>
+        <div class="profile-menu-sep"></div>
+        <button class="profile-menu-item danger" type="button" role="menuitem" data-logout>${PROFILE_ICONS.logout}<span>Logout</span></button>
+      </div>`;
+
+    const toggle = qs('[data-profile-toggle]', wrap);
+    const menu = qs('[data-profile-menu]', wrap);
+
+    function close() {
+      if (menu.hidden) return;
+      menu.hidden = true;
+      toggle.setAttribute('aria-expanded', 'false');
+      document.removeEventListener('click', onDocClick, true);
+      document.removeEventListener('keydown', onKey, true);
+    }
+    function open() {
+      if (!menu.hidden) return;
+      menu.hidden = false;
+      toggle.setAttribute('aria-expanded', 'true');
+      document.addEventListener('click', onDocClick, true);
+      document.addEventListener('keydown', onKey, true);
+    }
+    function onDocClick(event) {
+      if (!wrap.contains(event.target)) close();
+    }
+    function onKey(event) {
+      if (event.key === 'Escape') { close(); toggle.focus(); }
+    }
+    toggle.addEventListener('click', (event) => {
+      event.stopPropagation();
+      if (menu.hidden) open(); else close();
+    });
+    qs('[data-logout]', menu).addEventListener('click', () => { close(); logout(); });
+
+    return wrap;
+  }
+
+  // A thin vertical divider used to visually separate the profile control.
+  function buildTopbarSep() {
+    const sep = document.createElement('span');
+    sep.className = 'topbar-sep';
+    sep.setAttribute('aria-hidden', 'true');
+    return sep;
+  }
+
+  // Live day + date (and time) shown in the top bar of every internal page.
+  function buildTopbarClock() {
+    const el = document.createElement('div');
+    el.className = 'topbar-clock';
+    el.innerHTML = '<span class="topbar-clock-time"></span><span class="topbar-clock-date"></span>';
+    const timeEl = qs('.topbar-clock-time', el);
+    const dateEl = qs('.topbar-clock-date', el);
+    function tick() {
+      const now = new Date();
+      timeEl.textContent = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+      dateEl.textContent = now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+    }
+    tick();
+    setInterval(tick, 15000);
+    return el;
   }
 
   // Guards internal pages and swaps the static login buttons for the signed-in
@@ -910,6 +1299,9 @@
       return;
     }
 
+    // Label the menu button with the current page (e.g. "Collections").
+    setMenuButtonLabel(view);
+
     // Hide sidebar links this role cannot open (keeps nav honest per role).
     qsa('[data-view-link]').forEach((link) => {
       if (!allowed.includes(link.dataset.viewLink)) {
@@ -929,24 +1321,9 @@
       }
     });
 
-    const identity = document.createElement('span');
-    identity.className = 'status-pill';
-    identity.dataset.state = 'ready';
-    const roleTitle = roleLabel(role);
-    // Show the standardized role, plus the specific position when it adds detail.
-    const label = session.position && session.position !== roleTitle
-      ? `${roleTitle} · ${session.position}`
-      : roleTitle;
-    identity.textContent = `${session.name || 'Signed in'} · ${label}`;
-
-    const logoutButton = document.createElement('button');
-    logoutButton.className = 'ghost-btn';
-    logoutButton.type = 'button';
-    logoutButton.textContent = 'Logout';
-    logoutButton.addEventListener('click', logout);
-
-    actions.appendChild(identity);
-    actions.appendChild(logoutButton);
+    actions.appendChild(buildTopbarClock());
+    actions.appendChild(buildTopbarSep());
+    actions.appendChild(buildProfileMenu(session, role));
 
     applyPermissionGuards();
   }
@@ -1164,12 +1541,51 @@
     return entry;
   }
 
+  // promptModal({ title, message, placeholder, confirmText }) -> the typed text,
+  // or null when cancelled. Used where a plain confirm is too easy to click
+  // through, e.g. deleting a member that still has payments on file.
+  function promptModal(options) {
+    const opts = options || {};
+    const inputId = `prompt-input-${Date.now()}`;
+    const entry = openModal({
+      title: opts.title || 'Confirm',
+      size: opts.size || 'sm',
+      bodyHTML:
+        `<p class="modal-message">${escapeHtml(opts.message || '').replace(/\n/g, '<br>')}</p>`
+        + `<input class="auth-input" id="${inputId}" type="text" autocomplete="off"`
+        + ` placeholder="${escapeHtml(opts.placeholder || '')}" />`,
+      actions: [
+        { label: opts.cancelText || 'Cancel', variant: 'ghost', value: null },
+        {
+          label: opts.confirmText || 'Confirm',
+          variant: 'danger',
+          closeOnClick: false,
+          onClick: () => entry.close(document.getElementById(inputId)?.value ?? ''),
+        },
+      ],
+    });
+    // Enter submits, so the dialog behaves like the rest of the app's forms.
+    setTimeout(() => {
+      const input = document.getElementById(inputId);
+      if (!input) return;
+      input.focus();
+      input.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          entry.close(input.value);
+        }
+      });
+    }, 60);
+    return entry.result;
+  }
+
   const modal = {
     open: openModal,
     confirm: confirmModal,
     alert: alertModal,
     detail: detailModal,
     panel: panelModal,
+    prompt: promptModal,
     escapeHtml,
   };
 
@@ -1408,25 +1824,44 @@
     if (!rows.length) {
       return '<p class="chart-empty">No data to chart.</p>';
     }
-    const width = opts.width || 460;
-    const rowH = opts.rowHeight || 34;
-    const labelW = opts.labelWidth || 150;
-    const height = rows.length * rowH + 10;
+    const width = opts.width || 640;
+    const rowH = opts.rowHeight || 48;
+    const labelW = opts.labelWidth || 176;
+    const valueW = opts.valueWidth || 54;
+    const padY = 10;
+    const height = rows.length * rowH + padY * 2;
     const max = Math.max(...rows.map((d) => Number(d.value) || 0), 1);
-    const barMax = width - labelW - 60;
+    const barMax = width - labelW - valueW;
+    const barH = opts.barThickness || 20;
+
+    // This is a magnitude ranking, so colour does not encode a category: all bars
+    // share one brand hue (light→dark gradient) instead of cycling the palette,
+    // which reads as one system rather than a rainbow. Pass opts.multicolor for
+    // the rare case where each bar is a distinct entity.
+    const multi = !!opts.multicolor;
+    const defs = multi
+      ? rows.map((d, i) => {
+          const c = CHART_COLORS[i % CHART_COLORS.length];
+          return `<linearGradient id="mzbar${i}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${c}" stop-opacity="0.72"></stop><stop offset="1" stop-color="${c}"></stop></linearGradient>`;
+        }).join('')
+      : `<linearGradient id="mzbar" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#2f80c9"></stop><stop offset="1" stop-color="#0f4c81"></stop></linearGradient>`;
 
     const bars = rows.map((d, i) => {
       const value = Number(d.value) || 0;
-      const w = Math.max((value / max) * barMax, 1);
-      const y = i * rowH + 8;
-      const color = CHART_COLORS[i % CHART_COLORS.length];
-      const label = escapeHtml(String(d.label).length > 22 ? `${String(d.label).slice(0, 21)}…` : d.label);
-      return `<text x="0" y="${y + 15}" class="chart-label">${label}</text>` +
-        `<rect x="${labelW}" y="${y + 3}" width="${w}" height="${rowH - 12}" rx="5" fill="${color}"></rect>` +
-        `<text x="${labelW + w + 6}" y="${y + 15}" class="chart-value">${escapeHtml(opts.format ? opts.format(value) : value)}</text>`;
+      const w = Math.max((value / max) * barMax, 4);
+      const barY = padY + i * rowH + (rowH - barH) / 2;
+      const mid = barY + barH / 2;
+      const fill = multi ? `url(#mzbar${i})` : 'url(#mzbar)';
+      const raw = String(d.label);
+      const label = escapeHtml(raw.length > 26 ? `${raw.slice(0, 25)}…` : raw);
+      const valText = escapeHtml(opts.format ? opts.format(value) : value);
+      return `<text x="0" y="${mid}" dominant-baseline="middle" class="chart-label">${label}</text>` +
+        `<rect x="${labelW}" y="${barY}" width="${barMax}" height="${barH}" rx="${barH / 2}" class="chart-track"></rect>` +
+        `<rect x="${labelW}" y="${barY}" width="${w}" height="${barH}" rx="${barH / 2}" fill="${fill}" class="chart-bar-fill" style="animation-delay:${i * 70}ms"></rect>` +
+        `<text x="${width}" y="${mid}" dominant-baseline="middle" text-anchor="end" class="chart-value">${valText}</text>`;
     }).join('');
 
-    return `<svg viewBox="0 0 ${width} ${height}" class="chart-svg" role="img" preserveAspectRatio="xMinYMin meet">${bars}</svg>`;
+    return `<svg viewBox="0 0 ${width} ${height}" class="chart-svg chart-bars" role="img" preserveAspectRatio="xMinYMin meet"><defs>${defs}</defs>${bars}</svg>`;
   }
 
   function donutChartSvg(data, opts = {}) {
@@ -1566,7 +2001,7 @@
 
     const head = brandHeader
       ? `<div class="pp-head">
-           <div class="pp-brand">MAR MATA II FUNERAL LAY AWAY</div>
+           <div class="pp-brand">MATA MEMORIAL CHAPEL</div>
            <h1>${esc(title)}</h1>
            ${subtitle ? `<p>${esc(subtitle)}</p>` : ''}
            <p class="pp-stamp">Generated ${esc(stamp)}</p>
@@ -1579,11 +2014,15 @@
         * { box-sizing: border-box; }
         body { font-family: 'Segoe UI', Arial, sans-serif; color: #0f172a; margin: 0; background: #f1f5f9; }
         .pp-toolbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between;
-          gap: .75rem; background: #0f4c81; color: #fff; padding: 10px 16px; }
-        .pp-toolbar strong { font-size: 14px; }
-        .pp-toolbar button { font: inherit; border: 0; border-radius: 6px; padding: 7px 16px; cursor: pointer; }
+          gap: 1rem; background: #0f4c81; color: #fff; padding: 10px 16px; }
+        .pp-toolbar strong { font-size: 14px; flex: 1 1 auto; min-width: 0; line-height: 1.35; }
+        .pp-toolbar .pp-actions { display: inline-flex; align-items: center; gap: .5rem; flex: 0 0 auto; }
+        .pp-toolbar button { font: inherit; display: inline-flex; align-items: center; gap: .4rem;
+          border: 0; border-radius: 8px; padding: 8px 18px; cursor: pointer; white-space: nowrap; line-height: 1;
+          transition: filter .15s ease, background .15s ease; }
+        .pp-toolbar button:hover { filter: brightness(1.06); }
         .pp-print { background: #22c55e; color: #06281a; font-weight: 700; }
-        .pp-close { background: rgba(255,255,255,.18); color: #fff; margin-left: .5rem; }
+        .pp-close { background: rgba(255,255,255,.18); color: #fff; }
         .pp-doc { background: #fff; max-width: 1000px; margin: 20px auto; padding: 32px 36px; box-shadow: 0 8px 30px rgba(2,6,23,.12); }
         .pp-head { border-bottom: 3px double #0f4c81; padding-bottom: 10px; margin-bottom: 18px; }
         .pp-brand { color: #0f4c81; font-weight: 800; letter-spacing: 1px; font-size: 14px; }
@@ -1613,7 +2052,7 @@
       <body>
         <div class="pp-toolbar">
           <strong>Print Preview — ${esc(title)}</strong>
-          <span>
+          <span class="pp-actions">
             <button class="pp-print" type="button">🖨 Print</button>
             <button class="pp-close" type="button">Close</button>
           </span>
@@ -1624,23 +2063,408 @@
         </div>
       </body></html>`;
 
-    const win = window.open('', '_blank');
-    if (!win) {
-      toast('Allow pop-ups for this site to open the print preview.', { type: 'error' });
-      return null;
+    // On Android the app runs inside a WebView, where a script may not close a
+    // window it did not itself create — window.close() is simply ignored, so the
+    // preview's Close button did nothing and left the user stranded with no way
+    // back to the page. Render the preview as an in-page overlay there instead:
+    // its Close button is ours, so closing always works. Desktop keeps the real
+    // popup window, which prints properly.
+    if (!IS_NATIVE) {
+      const win = window.open('', '_blank');
+      if (win) {
+        win.document.open();
+        win.document.write(doc);
+        win.document.close();
+        // Attach the toolbar handlers from here (the trusted 'self' script) rather
+        // than inline onclick attributes, which a strict script-src CSP would block.
+        try {
+          const printBtn = win.document.querySelector('.pp-print');
+          const closeBtn = win.document.querySelector('.pp-close');
+          if (printBtn) printBtn.addEventListener('click', () => { win.focus(); win.print(); });
+          if (closeBtn) closeBtn.addEventListener('click', () => win.close());
+        } catch (_) { /* cross-window quirks — buttons still render, Ctrl+P works */ }
+        return win;
+      }
     }
-    win.document.open();
-    win.document.write(doc);
-    win.document.close();
-    // Attach the toolbar handlers from here (the trusted 'self' script) rather than
-    // inline onclick attributes, which a strict script-src CSP would block.
+    return renderPrintOverlay(title, doc);
+  }
+
+  // Full-screen in-page print preview. The document is dropped into an iframe so
+  // its stylesheet (which restyles bare `table`, `body`, `.field-row` …) cannot
+  // leak out and repaint the app behind it.
+  function renderPrintOverlay(title, doc) {
+    const existing = qs('.pp-overlay');
+    if (existing) existing.remove();
+
+    const overlay = document.createElement('div');
+    overlay.className = 'pp-overlay';
+    overlay.innerHTML = `
+      <div class="pp-overlay-bar">
+        <strong>Print Preview — ${escapeHtml(title)}</strong>
+        <span class="pp-overlay-actions">
+          <button class="pp-overlay-print" type="button">Print</button>
+          <button class="pp-overlay-close" type="button">Close</button>
+        </span>
+      </div>
+      <iframe class="pp-overlay-frame" title="Print preview"></iframe>`;
+    document.body.appendChild(overlay);
+    document.body.style.overflow = 'hidden';
+
+    // The iframe carries the preview's own toolbar; hide it so the only Print and
+    // Close controls are the overlay's, which we know respond.
+    const frame = qs('.pp-overlay-frame', overlay);
+    frame.srcdoc = doc.replace('</style>', '.pp-toolbar{display:none !important;}</style>');
+
+    function close() {
+      overlay.remove();
+      document.body.style.overflow = '';
+      document.removeEventListener('keydown', onKey);
+    }
+    function onKey(event) { if (event.key === 'Escape') close(); }
+
+    qs('.pp-overlay-close', overlay).addEventListener('click', close);
+    document.addEventListener('keydown', onKey);
+
+    qs('.pp-overlay-print', overlay).addEventListener('click', () => {
+      try {
+        frame.contentWindow.focus();
+        frame.contentWindow.print();
+      } catch (_) {
+        toast('Printing is not available on this device — use Export CSV instead.', { type: 'error' });
+      }
+    });
+
+    return overlay;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Signature pad — freehand capture on a <canvas>, used where someone has to sign
+  // on the spot (e.g. a member acknowledging a payment to a collector). Works with
+  // mouse, touch and stylus via Pointer Events.
+  // ---------------------------------------------------------------------------
+  function createSignaturePad(canvas) {
+    if (!canvas) return null;
+    const ctx = canvas.getContext('2d');
+    let drawing = false;
+    let dirty = false;
+
+    // Back the canvas with the device pixel ratio so the ink isn't blurry, and
+    // re-apply on resize since a CSS-sized canvas resets its bitmap.
+    function fit() {
+      const ratio = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const data = dirty ? canvas.toDataURL('image/png') : null;
+      canvas.width = Math.round(rect.width * ratio);
+      canvas.height = Math.round(rect.height * ratio);
+      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+      ctx.lineWidth = 2;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = '#0f172a';
+      if (data) {
+        const img = new Image();
+        img.onload = () => ctx.drawImage(img, 0, 0, rect.width, rect.height);
+        img.src = data;
+      }
+    }
+
+    function pointAt(event) {
+      const rect = canvas.getBoundingClientRect();
+      return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+    }
+
+    canvas.addEventListener('pointerdown', (event) => {
+      if (canvas.dataset.readonly === '1') return;
+      drawing = true;
+      dirty = true;
+      canvas.setPointerCapture(event.pointerId);
+      const p = pointAt(event);
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      event.preventDefault();
+    });
+    canvas.addEventListener('pointermove', (event) => {
+      if (!drawing) return;
+      const p = pointAt(event);
+      ctx.lineTo(p.x, p.y);
+      ctx.stroke();
+      event.preventDefault();
+    });
+    const stop = (event) => {
+      if (!drawing) return;
+      drawing = false;
+      try { canvas.releasePointerCapture(event.pointerId); } catch (_) { /* already released */ }
+    };
+    canvas.addEventListener('pointerup', stop);
+    canvas.addEventListener('pointercancel', stop);
+    canvas.addEventListener('pointerleave', stop);
+    window.addEventListener('resize', fit);
+    fit();
+
+    return {
+      isEmpty: () => !dirty,
+      clear() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        dirty = false;
+        canvas.dataset.readonly = '';
+      },
+      // Null when nothing was drawn, so callers can require a real signature.
+      toDataUrl: () => (dirty ? canvas.toDataURL('image/png') : null),
+      // Render a stored signature back into the pad (locked — a record of what
+      // was signed, not a new capture).
+      load(dataUrl) {
+        this.clear();
+        if (!dataUrl) return;
+        const rect = canvas.getBoundingClientRect();
+        const img = new Image();
+        img.onload = () => {
+          ctx.drawImage(img, 0, 0, rect.width, rect.height);
+          dirty = true;
+          canvas.dataset.readonly = '1';
+        };
+        img.src = dataUrl;
+      },
+      refit: fit,
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Certificate of Full Payment -- the printed document, shared by the
+  // collections screen and the member record so both issue the same thing.
+  // ---------------------------------------------------------------------------
+  // The print preview opens as about:blank, so relative asset paths do not
+  // resolve there -- the logo has to travel inline as a data URL.
+  let logoDataUrlCache = null;
+
+  async function logoDataUrl() {
+    if (logoDataUrlCache !== null) return logoDataUrlCache;
     try {
-      const printBtn = win.document.querySelector('.pp-print');
-      const closeBtn = win.document.querySelector('.pp-close');
-      if (printBtn) printBtn.addEventListener('click', () => { win.focus(); win.print(); });
-      if (closeBtn) closeBtn.addEventListener('click', () => win.close());
-    } catch (_) { /* cross-window quirks — buttons still render, browser print (Ctrl+P) works */ }
-    return win;
+      const response = await fetch('../assets/img/mata.png');
+      const blob = await response.blob();
+      logoDataUrlCache = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error('logo unreadable'));
+        reader.readAsDataURL(blob);
+      });
+    } catch (error) {
+      console.warn('Certificate logo unavailable, printing without it:', error);
+      logoDataUrlCache = '';
+    }
+    return logoDataUrlCache;
+  }
+
+  // One corner of the gold filigree frame, drawn once and mirrored into the
+  // other three corners so the border matches the printed certificate. Built
+  // symmetrically about the 45-degree diagonal so all four corners read alike.
+  const CORNER_SVG = `
+    <svg class="cert-corner" viewBox="0 0 200 200" aria-hidden="true">
+      <!-- Vines: thin stems that sweep the corner and throw off tendrils. -->
+      <g fill="none" stroke="#D9A521" stroke-width="5" stroke-linecap="round">
+        <path d="M18 186C18 92 92 18 186 18"/>
+        <path d="M54 186C54 114 114 54 186 54"/>
+      </g>
+      <g fill="none" stroke="#D9A521" stroke-width="3.4" stroke-linecap="round">
+        <path d="M31 96c15 3 26 14 29 29"/>
+        <path d="M96 31c3 15 14 26 29 29"/>
+        <path d="M24 140c12 5 20 15 22 28"/>
+        <path d="M140 24c5 12 15 20 28 22"/>
+        <path d="M64 88c8 5 13 13 14 23"/>
+        <path d="M88 64c5 8 13 13 23 14"/>
+        <path d="M40 74c11 1 19 9 21 20"/>
+        <path d="M74 40c1 11 9 19 20 21"/>
+      </g>
+      <g fill="#D9A521">
+        <!-- Leaves on the outer vine, turned to face the page edge. -->
+        <path d="M0 0C10-9 28-9 38 0C28 9 10 9 0 0Z" transform="translate(20,152) rotate(196)"/>
+        <path d="M0 0C10-9 28-9 38 0C28 9 10 9 0 0Z" transform="translate(152,20) rotate(286)"/>
+        <path d="M0 0C9-8 25-8 34 0C25 8 9 8 0 0Z" transform="translate(29,110) rotate(212)"/>
+        <path d="M0 0C9-8 25-8 34 0C25 8 9 8 0 0Z" transform="translate(110,29) rotate(302)"/>
+        <path d="M0 0C8-7 22-7 30 0C22 7 8 7 0 0Z" transform="translate(54,70) rotate(232)"/>
+        <path d="M0 0C8-7 22-7 30 0C22 7 8 7 0 0Z" transform="translate(70,54) rotate(322)"/>
+        <path d="M0 0C8-7 21-7 29 0C21 7 8 7 0 0Z" transform="translate(20,178) rotate(180)"/>
+        <path d="M0 0C8-7 21-7 29 0C21 7 8 7 0 0Z" transform="translate(178,20) rotate(270)"/>
+        <!-- Leaves on the inner vine, turned back toward the centre. -->
+        <path d="M0 0C8-7 21-7 29 0C21 7 8 7 0 0Z" transform="translate(60,142) rotate(28)"/>
+        <path d="M0 0C8-7 21-7 29 0C21 7 8 7 0 0Z" transform="translate(142,60) rotate(118)"/>
+        <path d="M0 0C7-6 18-6 25 0C18 6 7 6 0 0Z" transform="translate(74,106) rotate(46)"/>
+        <path d="M0 0C7-6 18-6 25 0C18 6 7 6 0 0Z" transform="translate(106,74) rotate(136)"/>
+        <path d="M0 0C6-5 16-5 22 0C16 5 6 5 0 0Z" transform="translate(58,120) rotate(64)"/>
+        <path d="M0 0C6-5 16-5 22 0C16 5 6 5 0 0Z" transform="translate(120,58) rotate(154)"/>
+
+        <!-- Bloom on the diagonal: six petals round a seed, the corner's anchor. -->
+        <g transform="translate(46,46)">
+          <path d="M0 0C-6-8-6-17 0-23C6-17 6-8 0 0Z"/>
+          <path d="M0 0C-6-8-6-17 0-23C6-17 6-8 0 0Z" transform="rotate(60)"/>
+          <path d="M0 0C-6-8-6-17 0-23C6-17 6-8 0 0Z" transform="rotate(120)"/>
+          <path d="M0 0C-6-8-6-17 0-23C6-17 6-8 0 0Z" transform="rotate(180)"/>
+          <path d="M0 0C-6-8-6-17 0-23C6-17 6-8 0 0Z" transform="rotate(240)"/>
+          <path d="M0 0C-6-8-6-17 0-23C6-17 6-8 0 0Z" transform="rotate(300)"/>
+          <circle r="4.5" fill="#fff" stroke="#D9A521" stroke-width="2.5"/>
+        </g>
+
+        <!-- Smaller blooms further along each vine. -->
+        <g transform="translate(60,152) scale(0.62)">
+          <path d="M0 0C-6-8-6-17 0-23C6-17 6-8 0 0Z"/>
+          <path d="M0 0C-6-8-6-17 0-23C6-17 6-8 0 0Z" transform="rotate(72)"/>
+          <path d="M0 0C-6-8-6-17 0-23C6-17 6-8 0 0Z" transform="rotate(144)"/>
+          <path d="M0 0C-6-8-6-17 0-23C6-17 6-8 0 0Z" transform="rotate(216)"/>
+          <path d="M0 0C-6-8-6-17 0-23C6-17 6-8 0 0Z" transform="rotate(288)"/>
+          <circle r="5" fill="#fff" stroke="#D9A521" stroke-width="3.5"/>
+        </g>
+        <g transform="translate(152,60) scale(0.62)">
+          <path d="M0 0C-6-8-6-17 0-23C6-17 6-8 0 0Z"/>
+          <path d="M0 0C-6-8-6-17 0-23C6-17 6-8 0 0Z" transform="rotate(72)"/>
+          <path d="M0 0C-6-8-6-17 0-23C6-17 6-8 0 0Z" transform="rotate(144)"/>
+          <path d="M0 0C-6-8-6-17 0-23C6-17 6-8 0 0Z" transform="rotate(216)"/>
+          <path d="M0 0C-6-8-6-17 0-23C6-17 6-8 0 0Z" transform="rotate(288)"/>
+          <circle r="5" fill="#fff" stroke="#D9A521" stroke-width="3.5"/>
+        </g>
+
+        <!-- Buds closing the tendrils. -->
+        <circle cx="60" cy="125" r="4"/>
+        <circle cx="125" cy="60" r="4"/>
+        <circle cx="46" cy="168" r="3.5"/>
+        <circle cx="168" cy="46" r="3.5"/>
+        <circle cx="78" cy="111" r="3"/>
+        <circle cx="111" cy="78" r="3"/>
+      </g>
+    </svg>`;
+
+  function certificateHTML(cert, logo, issuedOn) {
+    const name = (cert.member_name || `Member ${cert.member_id}`).toUpperCase();
+    const service = cert.package_name || 'N/A';
+    const amount = formatMoney(cert.total_paid);
+    const day = issuedOn.getDate();
+    const monthYear = issuedOn.toLocaleDateString('en-PH', { month: 'short', year: 'numeric' });
+    const mark = logo
+      ? `<img class="cert-logo" src="${logo}" alt="Mata Memorial Chapel" />`
+      : '';
+
+    return `
+      <div class="cert-sheet">
+        <div class="cert-frame">
+          <span class="corner tl">${CORNER_SVG}</span>
+          <span class="corner tr">${CORNER_SVG}</span>
+          <span class="corner bl">${CORNER_SVG}</span>
+          <span class="corner br">${CORNER_SVG}</span>
+
+          <div class="cert-body">
+            ${mark}
+            <div class="cert-org">MAR MATA FUNERAL LAYAWAY &amp; SERVICES</div>
+            <div class="cert-addr">480 R. Calo St. Brgy. Humabon, Butuan City</div>
+            <div class="cert-addr">Contact no# 815-50-16 / 09502808158</div>
+
+            <div class="rule"></div>
+            <h1 class="cert-title">Certificate of Full Payment</h1>
+            <div class="rule"></div>
+
+            <div class="awarded">This Certificate is awarded to</div>
+            <div class="cert-name">${escapeHtml(name)}</div>
+
+            <p class="cert-text">
+              <span class="gold">For having completed the payment of his/her memberships contributions as a member of</span>
+              <strong>MARMATA FUNERAL Lay Away and Services</strong>
+              <span class="gold">program issued this</span>
+              <strong>${day} day of ${escapeHtml(monthYear)}</strong>
+              <span class="gold">at Butuan City Philippines</span>
+            </p>
+
+            <div class="cert-line"><strong>Type of Service :</strong> ${escapeHtml(service)}</div>
+            <div class="cert-line"><strong>Amount :</strong> Php ${amount}</div>
+
+            <div class="cert-sign">
+              <div class="sign-name">Marietto Kingsley D Mata</div>
+              <div class="sign-role">Proprietor</div>
+            </div>
+
+            <div class="cert-no">Certificate No. ${escapeHtml(cert.cert_no)}</div>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  const CERT_STYLES = `
+    /* Printed on 8 x 4.5 inch landscape stock. Every size below is tuned to
+       that sheet -- 768 x 432 CSS pixels -- so the whole certificate lands on
+       one card with no second page and no scaling by the print dialog. */
+    @page { size: 8in 4.5in; margin: 0; }
+    body { background: #fff; }
+    .pp-body { background: #fff; }
+    .pp-doc { max-width: none; padding: 0; background: transparent; box-shadow: none; }
+    .cert-sheet {
+      width: 8in;
+      height: 4.5in;
+      padding: 0.09in;
+      margin: 0 auto;
+      background: #fff;
+      overflow: hidden;
+    }
+    .cert-frame {
+      position: relative;
+      height: 100%;
+      border: 5px solid #D9A521;
+      outline: 1.5px solid #D9A521;
+      outline-offset: 3px;
+      padding: 10px 30px 12px;
+      background: #fff;
+    }
+    /* Inner hairline, the second rule of the double frame. */
+    .cert-frame::after {
+      content: '';
+      position: absolute;
+      inset: 7px;
+      border: 1.2px solid #D9A521;
+      pointer-events: none;
+    }
+    .corner { position: absolute; width: 76px; height: 76px; line-height: 0; }
+    .corner .cert-corner { width: 76px; height: 76px; display: block; }
+    .corner.tl { top: 4px; left: 4px; }
+    .corner.tr { top: 4px; right: 4px; transform: scaleX(-1); }
+    .corner.bl { bottom: 4px; left: 4px; transform: scaleY(-1); }
+    .corner.br { bottom: 4px; right: 4px; transform: scale(-1, -1); }
+
+    .cert-body { position: relative; text-align: center; z-index: 1; }
+    /* In the flow at the foot of the certificate, centred and clear of the
+       corner flourishes. The printed original carries no number; this is for
+       the office's own audit trail. */
+    .cert-no { margin-top: 7px; font-size: 7px; color: #a3946f; letter-spacing: 0.3px; }
+    .cert-logo { height: 42px; width: auto; object-fit: contain; margin-bottom: 2px; }
+    .cert-org { color: #D9A521; font-size: 17px; font-weight: 800; letter-spacing: 0.4px; }
+    .cert-addr { color: #D9A521; font-size: 9px; margin-top: 1px; }
+    .rule { height: 1.2px; background: #D9A521; margin: 8px auto; width: 76%; }
+    .cert-title {
+      font-family: 'Segoe Script', 'Brush Script MT', 'Lucida Handwriting', 'Apple Chancery', cursive;
+      font-size: 22px; font-weight: 600; color: #14110c; margin: 4px 0; letter-spacing: 0.4px;
+    }
+    .awarded { color: #8a8a8a; font-size: 10px; margin-top: 10px; }
+    .cert-name {
+      font-size: 23px; font-weight: 800; color: #0f172a; letter-spacing: 0.8px;
+      margin: 3px auto 0; padding-bottom: 4px; width: 68%;
+      border-bottom: 1.2px solid #D9A521;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .cert-text { font-size: 9.5px; line-height: 1.55; margin: 10px auto 10px; width: 92%; }
+    .cert-text .gold { color: #C79A2E; }
+    .cert-text strong { color: #0f172a; }
+    .cert-line { font-size: 10.5px; margin-top: 2px; }
+    .cert-sign { margin-top: 20px; display: inline-block; text-align: center; }
+    .sign-name { font-weight: 700; font-size: 10.5px; border-bottom: 1px solid #0f172a; padding: 0 8px 2px; }
+    .sign-role { font-size: 9px; margin-top: 1px; }`;
+
+
+  // Issue and open the certificate for an already-issued cert payload.
+  function openFullPaymentCertificate(cert) {
+    return logoDataUrl().then((logo) => {
+      const issuedOn = cert.dissued ? new Date(`${cert.dissued}T00:00:00`) : new Date();
+      return openPrintPreview({
+        title: `Certificate of Full Payment \u2014 ${cert.member_name || cert.member_id}`,
+        brandHeader: false,
+        styles: CERT_STYLES,
+        html: certificateHTML(cert, logo, issuedOn),
+      });
+    });
   }
 
   window.Marmata = {
@@ -1671,13 +2495,18 @@
     rowLink,
     renderEmptyRow,
     openPrintPreview,
+    openFullPaymentCertificate,
     saveSession,
     getSession,
     clearSession,
+    wirePasswordToggles,
     logout,
     wireAuthChrome,
     can,
+    canDelete,
+    canEditRecords,
     applyPermissionGuards,
+    guardDestructiveControls,
     modal,
     toast,
     exportCsv,
@@ -1688,6 +2517,7 @@
     pickEmployee,
     wirePicker,
     createPager,
+    createSignaturePad,
   };
 
   // Employees on the shared default password are forced to set their own before
@@ -1728,6 +2558,70 @@
     });
   }
 
+  // ---- Show/hide password ---------------------------------------------------
+  // Lets someone re-read what they typed before submitting. Delegated from the
+  // document so it also covers fields rendered later into modals, and driven by
+  // a listener rather than an inline handler because the pages run under
+  // script-src 'self'.
+  const EYE_SHOW = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>';
+  const EYE_HIDE = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-6.5 0-10-8-10-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c6.5 0 10 8 10 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="2" y1="2" x2="22" y2="22"/></svg>';
+
+  function setPasswordToggleState(button, input) {
+    const shown = input.type === 'text';
+    button.innerHTML = shown ? EYE_HIDE : EYE_SHOW;
+    button.setAttribute('aria-pressed', shown ? 'true' : 'false');
+    button.setAttribute('aria-label', shown ? 'Hide password' : 'Show password');
+    button.setAttribute('title', shown ? 'Hide password' : 'Show password');
+  }
+
+  function wirePasswordToggles(scope) {
+    const root = scope || document;
+    // Auto-attach to any bare password field — login, change password, set
+    // password, and anything added later — so the markup is not repeated in
+    // every form and none of them get missed.
+    qsa('input[type="password"]', root).forEach((input) => {
+      if (!input.id || input.closest('.auth-password')) {
+        return;
+      }
+      const wrap = document.createElement('div');
+      wrap.className = 'auth-password';
+      input.parentNode.insertBefore(wrap, input);
+      wrap.appendChild(input);
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'auth-password-toggle';
+      button.setAttribute('data-password-toggle', input.id);
+      wrap.appendChild(button);
+    });
+    qsa('[data-password-toggle]', root).forEach((button) => {
+      const input = document.getElementById(button.getAttribute('data-password-toggle'));
+      if (input) setPasswordToggleState(button, input);
+    });
+  }
+
+  document.addEventListener('click', (event) => {
+    // The click usually lands on the inner <svg>/<path>, so walk up from there.
+    const target = event.target;
+    const button = target && typeof target.closest === 'function'
+      ? target.closest('[data-password-toggle]')
+      : null;
+    if (!button) return;
+    const input = document.getElementById(button.getAttribute('data-password-toggle'));
+    if (!input) return;
+    event.preventDefault();
+    // Preserve the caret so revealing mid-typing does not jump to the end.
+    const start = input.selectionStart;
+    const end = input.selectionEnd;
+    input.type = input.type === 'password' ? 'text' : 'password';
+    setPasswordToggleState(button, input);
+    input.focus();
+    try {
+      if (start !== null && end !== null) input.setSelectionRange(start, end);
+    } catch (error) {
+      /* some input types reject setSelectionRange; harmless */
+    }
+  });
+
   // Enforce authentication on internal views as soon as the shell loads.
   function bootChrome() {
     wireAuthChrome();
@@ -1735,6 +2629,27 @@
     wireActivityFeed();
     wireStaffNotifications();
     enforceEmployeePasswordChange();
+    wirePasswordToggles();
+
+    // Change-password / set-password forms are rendered into modals long after
+    // load, so watch for password fields appearing and wire them then. Cheaper
+    // and less brittle than remembering to call this at every call site.
+    guardDestructiveControls();
+
+    if (typeof MutationObserver === 'function' && document.body) {
+      new MutationObserver((records) => {
+        const added = records.some((r) => Array.from(r.addedNodes).some(
+          (n) => n.nodeType === 1
+            && (n.matches?.('input[type="password"]') || n.querySelector?.('input[type="password"]'))
+        ));
+        if (added) wirePasswordToggles(document);
+
+        // Table rows and modals render long after load, so re-run the role
+        // guard whenever new elements appear rather than at every render site.
+        const addedElements = records.some((r) => Array.from(r.addedNodes).some((n) => n.nodeType === 1));
+        if (addedElements) guardDestructiveControls(document);
+      }).observe(document.body, { childList: true, subtree: true });
+    }
   }
   if (document.body) {
     bootChrome();

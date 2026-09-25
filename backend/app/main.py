@@ -1,8 +1,10 @@
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 import os
+import time
+import base64
 from datetime import date, datetime
 import psycopg
 from psycopg.rows import dict_row
@@ -29,11 +31,43 @@ def _load_dotenv() -> None:
 
 _load_dotenv()
 
-app = FastAPI(title="Modern MARMATA API")
+# ---------------------------------------------------------------------------
+# App-only lockdown.
+#
+# When the API is published on a public domain (matamemorial.com via Cloudflare
+# Tunnel) it must serve the MARMATA desktop/Android app and nothing else — no
+# web UI, no interactive docs, no browsing. Set MARMATA_APP_ONLY=1 in
+# backend/.env on the server; leave it unset for local development.
+#
+# Honest limitation: an app key that ships inside a native app can be extracted
+# from the installed files, so this makes browser use impossible and casual
+# scripted abuse hard — it is not a cryptographic guarantee of "only our app".
+# The real protection for member data remains the per-user login and RBAC.
+# ---------------------------------------------------------------------------
+APP_ONLY_MODE = os.getenv("MARMATA_APP_ONLY", "").strip().lower() not in ("", "0", "false", "no")
+APP_KEY = os.getenv("MARMATA_APP_KEY", "").strip()
+
+# Origins the native shells actually send:
+#   • Electron loads from file:// -> Origin: null
+#   • Capacitor Android -> http(s)://localhost   • Capacitor iOS -> capacitor://localhost
+_DEFAULT_APP_ORIGINS = ["null", "http://localhost", "https://localhost", "capacitor://localhost"]
+ALLOWED_ORIGINS = [o.strip() for o in os.getenv("MARMATA_ALLOWED_ORIGINS", "").split(",") if o.strip()]
+if not ALLOWED_ORIGINS:
+    ALLOWED_ORIGINS = _DEFAULT_APP_ORIGINS if APP_ONLY_MODE else ["*"]
+
+# Interactive docs are a browser surface — off whenever the API is public.
+app = FastAPI(
+    title="Modern MARMATA API",
+    docs_url=None if APP_ONLY_MODE else "/docs",
+    redoc_url=None if APP_ONLY_MODE else "/redoc",
+    openapi_url=None if APP_ONLY_MODE else "/openapi.json",
+)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    # Never "*" in app-only mode: a wildcard lets any web page's JavaScript read
+    # responses, which is exactly the "it's a website" case we're preventing.
+    allow_origins=ALLOWED_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -59,6 +93,9 @@ class CollectionWriteRequest(BaseModel):
     # Kind of payment: "Contribution" (default), "Embalm (via household)",
     # "Embalm (via chapel)".
     payment_type: Optional[str] = None
+    # Member's e-signature as a PNG data URL, captured when the collector accepts
+    # the payment. Required on new payments — it is the member's proof of paying.
+    member_signature: Optional[str] = None
 
 
 class CollectionReportRow(BaseModel):
@@ -140,6 +177,11 @@ class EmployeeWriteRequest(BaseModel):
     nsection_id: Optional[int] = None
     cemployment_status: Optional[str] = None
     status: Optional[str] = "10"
+    # Which table this person works when collecting, e.g. "Table 1".
+    collection_table: Optional[str] = None
+    # Which starting permission bundle a brand-new account is given.
+    # See ACCESS_LEVEL_PERMISSIONS; ignored when updating an existing account.
+    access_level: Optional[str] = None
 
 
 class PoItemLine(BaseModel):
@@ -193,7 +235,18 @@ class MemberWriteRequest(BaseModel):
     cmem_status: Optional[str] = None
     ncommission: Optional[str] = None
     cmem_membership_type: Optional[str] = None  # 'old' | 'new'
+    # Member ID. Leave unset to let the sequence assign the next one; supply a
+    # value to keep an old member's original number when back-entering records
+    # from paper. Ignored on update -- the id in the URL wins there.
+    nmem_id: Optional[int] = None
+    # Series number, unique only WITHIN a membership type: an old member and a
+    # new member may both be 000001. Blank means "next free in this series".
+    cmem_series_no: Optional[str] = None
     recorded_by: Optional[int] = None
+    # Who the member is booked under -- the agent whose incentive/commission this
+    # member counts towards. Left unset it falls back to the signed-in user, the
+    # same "blank means me" rule the collections screen uses for the collector.
+    agent_user_id: Optional[int] = None
 
 
 class MemberStatusRequest(BaseModel):
@@ -303,7 +356,9 @@ class PdsPersonalRequest(BaseModel):
     suffix: Optional[str] = None
     birthdate: Optional[str] = None
     cgender: Optional[str] = None
-    status: Optional[str] = None
+    # Civil status has its own column now; `status` is the account flag and is
+    # deliberately not accepted from this form.
+    ccivil_status: Optional[str] = None
     ccitizenship: Optional[str] = None
     cplaceofbirth: Optional[str] = None
     cheight: Optional[str] = None
@@ -429,19 +484,92 @@ def _resolve_date_text(value, field_name: str, default_today: bool = False) -> O
     raise HTTPException(status_code=400, detail=f"Invalid {field_name}")
 
 
+# How a payment's collector is labelled on screen.
+#
+# Office staff work numbered tables, so a payment taken at the office desk is
+# attributed to "Table 1" rather than to the individual -- that is how the office
+# reconciles a day's takings. Field roles (Sales Agent, Collector, Collector I)
+# keep their own name, because attribution to a person is what drives their
+# commission. Anyone without a table keeps their name too.
+#
+# This is a display rule only: tbl_collection still stores the recording user's
+# id, so the audit trail and commission maths are unchanged, and the label
+# follows a person's current table rather than freezing whatever it was on the
+# day of payment.
+def _person_label_sql(user_alias: str, position_alias: str) -> str:
+    """The office-table-or-name rule for one joined user.
+
+    `user_alias` must expose the name columns and collection_table;
+    `position_alias` the joined tbl_position row. Used for both the collector on
+    a payment and the agent a member is booked under, so the two always agree.
+    """
+    u, p = user_alias, position_alias
+    return f"""
+            CASE
+                WHEN COALESCE({u}.collection_table, '') <> ''
+                 AND COALESCE({p}.cpost_name, '') <> 'Sales Agent'
+                 AND COALESCE({p}.cpost_name, '') NOT LIKE 'Collector%%'
+                THEN {u}.collection_table
+                ELSE CONCAT(
+                    COALESCE({u}.first_name, ''),
+                    CASE WHEN COALESCE({u}.middle_name, '') <> '' THEN ' ' || {u}.middle_name ELSE '' END,
+                    ' ',
+                    COALESCE({u}.last_name, ''),
+                    CASE WHEN COALESCE({u}.suffix, '') <> '' THEN ' ' || {u}.suffix ELSE '' END
+                )
+            END"""
+
+
+_COLLECTOR_LABEL_SQL = _person_label_sql("ecu", "epo")
+
+# The same rule for the agent a member is booked under, where the member query
+# joins the user as "a" and their position as "ap".
+_AGENT_LABEL_SQL = _person_label_sql("a", "ap")
+
+# New payments store the recording user in collector_user_id; legacy rows carry
+# it in c.id, which is also a user id. One join resolves whichever applies.
+_COLLECTOR_LABEL_JOIN = """
+        LEFT JOIN "user" ecu ON ecu.id = COALESCE(c.collector_user_id, c.id)
+        LEFT JOIN tbl_position epo ON epo.npost_id = ecu.npost_id"""
+
+
 def _resolve_collector_id(conn, collector_id: Optional[int]) -> int:
+    """Resolve who a payment belongs to.
+
+    This used to fall back to `SELECT id FROM "user" ORDER BY id ASC LIMIT 1` --
+    the lowest user id in the table, an arbitrary person with no connection to
+    whoever was signed in. Every payment saved without an explicit collector was
+    therefore credited to that one account. Callers now pass the signed-in user,
+    and an unresolvable collector is an error rather than a silent misattribution.
+    """
     if collector_id is not None:
         return int(collector_id)
 
-    with conn.cursor() as cur:
-        cur.execute('SELECT id FROM "user" ORDER BY id ASC LIMIT 1')
-        row = cur.fetchone()
+    raise HTTPException(
+        status_code=401,
+        detail="Sign in again - the payment could not be attributed to a collector.",
+    )
 
+
+def _require_row(row, what: str):
+    """Return `row`, or raise a clean 404 when a write matched nothing.
+
+    An UPDATE ... RETURNING whose WHERE matches no row yields None. Subscripting
+    that None raised a TypeError, which reached the browser as an opaque 500 --
+    so a record deleted or renamed in another tab looked like the app was broken
+    rather than saying what happened.
+    """
     if not row:
-        raise HTTPException(status_code=400, detail="No collector account is available")
+        raise HTTPException(
+            status_code=404,
+            detail=f"{what} not found - it may have been changed or removed by someone else. Reload and try again.",
+        )
+    return row
 
-    # The shared connection uses dict_row, so fetchone() returns a mapping.
-    return int(row["id"] if isinstance(row, dict) else row[0])
+
+# tbl_collection.ccol_or_number is VARCHAR(10). Anything longer used to fail
+# deep in the database, so both the create and update paths check it up front.
+OR_NUMBER_MAX_LENGTH = 10
 
 
 def _next_serial(cur, table: str, column: str, prefix: str, width: int = 5) -> str:
@@ -470,18 +598,18 @@ def _next_serial(cur, table: str, column: str, prefix: str, width: int = 5) -> s
 
 
 def _resolve_recording_user_id(conn, recorded_by: Optional[int]) -> int:
+    """Who is credited with creating a record. Same rule as the collector: it
+    comes from the session, and an unresolvable user is an error. The old
+    fallback to the lowest user id quietly credited every such record to one
+    arbitrary account.
+    """
     if recorded_by is not None:
         return int(recorded_by)
 
-    with conn.cursor() as cur:
-        cur.execute('SELECT id FROM "user" ORDER BY id ASC LIMIT 1')
-        row = cur.fetchone()
-
-    if not row:
-        raise HTTPException(status_code=400, detail="No user account is available to record this member")
-
-    # The shared connection uses dict_row, so fetchone() returns a mapping.
-    return int(row["id"] if isinstance(row, dict) else row[0])
+    raise HTTPException(
+        status_code=401,
+        detail="Sign in again - this record could not be attributed to a user.",
+    )
 
 
 def _member_collection_context(conn, member_id: int, nmp_id: Optional[int] = None):
@@ -545,7 +673,9 @@ def _derive_collection_flags(context: dict, payment_amount: float, commission_st
         commission_status = "No" if total_paid_after >= context["commission_target"] else "Yes"
 
     if received_status is None:
-        received_status = "Recieved" if total_paid_after >= context["package_price"] else "Not Recieved"
+        # Correct spelling on new writes. Readers anchor on the "Not" prefix so
+        # they handle the legacy 'Recieved' rows too.
+        received_status = "Received" if total_paid_after >= context["package_price"] else "Not Received"
 
     return commission_status, received_status, total_paid_after
 
@@ -830,6 +960,12 @@ def get_member_profile(member_id: int):
             m.cmem_zipcode,
             m.cmem_status,
             COALESCE(m.cmem_membership_type, 'old') AS cmem_membership_type,
+            COALESCE(m.cmem_series_no, '') AS cmem_series_no,
+            COALESCE(m.cmem_approval_status, 'Approved') AS approval_status,
+            to_char(m.dmem_approved_at, 'YYYY-MM-DD') AS approved_at,
+            -- Derived, never stored: a stored age is wrong the day after it is written.
+            CASE WHEN m.dmem_birhdate IS NOT NULL
+                 THEN date_part('year', age(m.dmem_birhdate))::int END AS age,
             m.isrecieved,
             m.ncommission,
             m.npackage_id,
@@ -839,9 +975,22 @@ def get_member_profile(member_id: int):
             (m.mem_pds_last_edited IS NOT NULL AND m.mem_pds_last_edited > now() - interval '1 month') AS pds_locked,
             to_char(m.mem_pds_last_edited + interval '1 month', 'YYYY-MM-DD') AS pds_next_edit_date,
             p.cpackage_name,
-            p.npackage_price
+            p.npackage_price,
+            -- The agent this member is booked under. tbl_member.id is a user id
+            -- (FK to "user"), which is how the legacy system tracked whose
+            -- incentive/commission a member counts towards.
+            m.id AS agent_user_id,
+            TRIM(CONCAT(COALESCE(a.first_name,''),
+                        CASE WHEN COALESCE(a.middle_name,'')<>'' THEN ' '||a.middle_name ELSE '' END,
+                        ' ', COALESCE(a.last_name,''))) AS agent_name,
+            -- Office staff are shown by their collection table rather than by
+            -- name, matching how a payment's collector is labelled.
+            TRIM(""" + _AGENT_LABEL_SQL + """) AS agent_label,
+            COALESCE(ap.cpost_name,'') AS agent_position
         FROM tbl_member m
         LEFT JOIN tbl_package p ON p.npackage_id = m.npackage_id
+        LEFT JOIN "user" a ON a.id = m.id
+        LEFT JOIN tbl_position ap ON ap.npost_id = a.npost_id
         WHERE m.nmem_id = %s
         LIMIT 1
         """,
@@ -866,6 +1015,7 @@ def get_pds_payload(member_id: int):
             e.suffix,
             to_char(e.birthdate, 'YYYY-MM-DD') AS birthdate,
             e.status,
+            COALESCE(e.ccivil_status, '') AS ccivil_status,
             e.cgender,
             e.ccitizenship,
             e.cdual_citizenship,
@@ -1068,15 +1218,33 @@ def _employee_for_token(token: Optional[str]) -> Optional[dict]:
     )
 
 
+# The working collector role: full Sales Agent write access, but WITHOUT an
+# agent's read scoping, so they can also collect on any member's account.
+# Neither stock role covers this alone -- an agent only sees their own records,
+# and the legacy "Collector I" cannot register members.
+#
+# Named simply "Collector" because that is the job title the office uses. The
+# legacy restricted position is "Collector I", so the two are told apart by an
+# EXACT match on "collector" below; anything else beginning with "collector"
+# (i.e. Collector I) keeps the old payment-only behaviour.
+AGENT_COLLECTOR_POSITION = "Collector"
+
+# The job title that makes an account an Agent. Assigning the Agent role writes
+# this into tbl_position, which is what _derive_role reads back.
+AGENT_POSITION = "Sales Agent"
+
+
 def _derive_role(position: Optional[str], is_admin: bool) -> str:
     """The single source of truth for an employee account's access role.
-    Admin > Agent (Sales Agent) > Collector (Collector position) > Employee."""
+    Admin > Collector (full) > Agent (Sales Agent) > Collector I > Employee."""
     pos = (position or "").strip().lower()
     if is_admin:
         return "admin"
-    if pos == "sales agent":
+    if pos == AGENT_COLLECTOR_POSITION.lower():      # exact "collector"
+        return "agent_collector"
+    if pos == AGENT_POSITION.lower():
         return "agent"
-    if pos.startswith("collector"):
+    if pos.startswith("collector"):                   # "Collector I" etc.
         return "collector"
     return "employee"
 
@@ -1100,7 +1268,11 @@ def _caller_identity(request: Request) -> Optional[dict]:
 def _agent_owner_id(request: Request) -> Optional[int]:
     """If the caller is a Sales Agent, return their user id so queries can be
     scoped to records they own (recruited members / collected payments).
-    Returns None for admin/employee (who see everything) and anonymous."""
+    Returns None for admin/employee (who see everything) and anonymous.
+
+    Deliberately excludes 'agent_collector': that role also collects on other
+    people's accounts, so scoping it to its own records would hide the members
+    it needs to serve."""
     caller = _caller_identity(request)
     return caller["id"] if caller and caller["role"] == "agent" else None
 
@@ -1182,6 +1354,8 @@ def _required_permission(method: str, path: str) -> Optional[str]:
 
     if method == "POST" and path == "/api/collections":
         return "Add Payment"
+    if method == "DELETE" and path.startswith("/api/collections/"):
+        return "Delete Payment"
     if method in ("PUT", "PATCH") and path.startswith("/api/collections/"):
         return "Update Payment"
 
@@ -1194,13 +1368,24 @@ def _required_permission(method: str, path: str) -> Optional[str]:
     if method in ("PUT", "PATCH") and path.startswith("/api/packages/"):
         return "Update Package"
 
-    if path.startswith("/api/pds/") and method in ("POST", "PUT", "PATCH", "DELETE"):
-        return "PDS"
+    # No permission gate on the PDS: it is your own personal data sheet, the
+    # same self-service category as changing your own password. Every /api/pds
+    # write already calls _assert_pds_access / _assert_pds_row_access, which
+    # allow only your own sheet (admins excepted) -- that ownership check is the
+    # real boundary. Requiring the granted "PDS" item on top of it meant most
+    # staff could not edit their own Section I at all.
+
+    # Enabling/disabling an account is grantable rather than admin-only, so the
+    # office can suspend a departing employee's login themselves.
+    if method in ("PUT", "PATCH") and path.startswith("/api/admin/users/") and path.endswith("/status"):
+        return ACCOUNT_STATUS_PERMISSION
 
     if method == "POST" and path == "/api/employees":
         return "Register User"
     if method in ("PUT", "PATCH") and path.startswith("/api/employees/"):
         return "Update User Account"
+    if method == "DELETE" and path.startswith("/api/employees/"):
+        return "Delete User Account"
 
     # Master-data branches map to the legacy Branch permissions.
     if path.startswith("/api/master-data/branches"):
@@ -1221,17 +1406,74 @@ def _required_permission(method: str, path: str) -> Optional[str]:
 # employee-auth middleware and instead verify the caller's own `mem-` token.
 _AUTH_EXEMPT_PREFIXES = ("/api/auth/", "/api/member/self/")
 
-# Actions a Sales Agent may perform even without an explicit RBAC assignment
-# (their role is to recruit members and collect their payments).
-_AGENT_PERMISSIONS = {"Add Member", "Update Member", "Add Payment", "Update Payment"}
+# Readable without a session: only the sign-in endpoints themselves, which have
+# to be reachable before anyone has a token. Everything else under /api requires
+# an employee or member session.
+_READ_AUTH_EXEMPT_PREFIXES = ("/api/auth/", "/api/public/")
 
-# A Collector's job is recording payments only. They can VIEW members, claims,
-# packages, and beneficiaries (GETs are unrestricted) but may only WRITE payments.
-_COLLECTOR_PERMISSIONS = {"Add Payment", "Update Payment"}
+# Suspending or restoring someone's login. Registered in auth_item at startup by
+# _ensure_account_status_permission, so it can be granted like any legacy
+# permission instead of being hardcoded to admin.
+ACCOUNT_STATUS_PERMISSION = "Disable User Account"
+
+# Agents and collectors are read-only for shared records. They can view members,
+# payments, packages, claims, and beneficiaries, but create/update/delete work
+# belongs to regular employees and administrators.
+_AGENT_PERMISSIONS = set()
+_COLLECTOR_PERMISSIONS = set()
 
 # Self-service writes any staff member may do regardless of role — managing their
-# own account and their own notifications. Excluded from the collector write lock.
-_SELF_SERVICE_PREFIXES = ("/api/account/", "/api/staff/notifications")
+# own account, their own notifications, and their own Personal Data Sheet.
+# Excluded from both the collector write lock and the field-role delete lock.
+# The PDS routes are safe here because _assert_pds_access / _assert_pds_row_access
+# already confine a non-admin to their own record; without this a Collector could
+# open "My Account" but never save it.
+_SELF_SERVICE_PREFIXES = ("/api/account/", "/api/staff/notifications", "/api/pds/")
+
+# Field roles never delete shared records. Deleting a member, payment, package,
+# claim or purchase order is irreversible and stays with regular employees and
+# admins. This is enforced by role rather than by the permission map because
+# most DELETE routes carry no legacy permission at all -- `required` comes back
+# None for them and the check below would otherwise wave them through.
+_NO_DELETE_ROLES = {"agent", "agent_collector", "collector"}
+
+# The complete set of writes a field role may make. Everything else is refused.
+#
+# This is an ALLOWLIST rather than a list of bans: most routes carry no legacy
+# permission at all, so a blocklist silently lets each new endpoint through.
+_AGENT_WRITE_ROUTES = ()
+_COLLECTOR_WRITE_ROUTES = ()
+
+
+def _field_role_write_block(role: str, method: str, path: str) -> Optional[str]:
+    """Why a field role (agent/collector) may not make this write, or None if it
+    may. Applies on top of the permission map, never instead of it."""
+    if role not in _NO_DELETE_ROLES:
+        return None
+    if any(path.startswith(prefix) for prefix in _SELF_SERVICE_PREFIXES):
+        return None  # own account, notifications and PDS stay open
+
+    # Checked before the allowlist so these give their own reason rather than
+    # the generic one: both are office decisions about field work.
+    if path.endswith("/receive"):
+        return "Your role cannot confirm a payment was received. Ask a regular employee or an administrator."
+    if path.endswith("/status"):
+        return "Your role cannot change a record's status. Ask a regular employee or an administrator."
+    if path.endswith("/approval"):
+        return "Your role cannot approve a member. A regular employee reviews what you enrol."
+
+    allowed = _COLLECTOR_WRITE_ROUTES if role == "collector" else _AGENT_WRITE_ROUTES
+    for verb, prefix in allowed:
+        if method != verb:
+            continue
+        # An exact route ("/api/members") must not also match "/api/members/5",
+        # while a prefix ending in "/" is meant to cover the id beneath it.
+        if path == prefix or (prefix.endswith("/") and path.startswith(prefix)):
+            return None
+
+    if method == "DELETE":
+        return "Your role cannot delete records. Ask a regular employee or an administrator."
+    return "Your role is view-only. Ask a regular employee or an administrator to make this change."
 
 
 # ---------------------------------------------------------------------------
@@ -1330,10 +1572,47 @@ def _record_activity(user_id=None, username=None, role=None, method="", path="",
         print(f"activity log warning: {exc}")
 
 
+_APP_KEY_HEADER = "x-marmata-app-key"
+# Reachable without the app key.
+#   /health        — so Cloudflare and the Electron launcher can probe the service.
+#                    Returns only {"status","database"}; no member data.
+#   /api/public/   — the landing page's legality documents. These are published
+#                    deliberately (permits are posted in the shop window), and an
+#                    <img> tag cannot send a custom header, so a keyed image URL
+#                    could never load. Nothing personal is served from here.
+_PUBLIC_PATHS = ("/health",)
+_KEY_EXEMPT_PREFIXES = ("/api/public/",)
+
+
+def _looks_like_browser_navigation(request: Request) -> bool:
+    """A person typing the domain into a browser sends an HTML-first Accept and no
+    app key. The native shells always ask for JSON."""
+    accept = request.headers.get("accept", "")
+    return "text/html" in accept or "application/xhtml+xml" in accept
+
+
 @app.middleware("http")
 async def enforce_write_auth(request: Request, call_next):
     request.state.employee = None
     path = request.url.path
+
+    # Reads need a session as well as writes. Without this, anyone holding the
+    # app key -- which ships inside the desktop/Android build and can be read
+    # out of an installed copy -- could pull member names, birthdates, payment
+    # history and the activity log straight off the public domain without ever
+    # logging in. Sign-in endpoints stay open so a session can be obtained.
+    if request.method in ("GET", "HEAD") and path.startswith("/api/"):
+        if not any(path.startswith(prefix) for prefix in _READ_AUTH_EXEMPT_PREFIXES):
+            employee = _employee_for_token(_extract_token(request))
+            if employee:
+                # Reuse below for per-role scoping instead of looking it up twice.
+                request.state.employee = employee
+            elif _member_id_from_token(request) is None:
+                return JSONResponse(
+                    status_code=401,
+                    content={"detail": "Sign in to access this data"},
+                    headers={"Access-Control-Allow-Origin": "*"},
+                )
 
     if request.method in ("POST", "PUT", "PATCH", "DELETE") and path.startswith("/api/"):
         if not any(path.startswith(prefix) for prefix in _AUTH_EXEMPT_PREFIXES):
@@ -1355,11 +1634,26 @@ async def enforce_write_auth(request: Request, call_next):
                 (employee["id"],),
             )
             employee["role"] = _derive_role(posrow.get("position") if posrow else None, employee["is_admin"])
-            is_agent = employee["role"] == "agent"
+            # An Agent/Collector carries agent write access. It is deliberately
+            # NOT `is_collector`, so the payment-only lock below does not apply
+            # and _agent_owner_id leaves their reads unscoped.
+            is_agent = employee["role"] in ("agent", "agent_collector")
             is_collector = employee["role"] == "collector"
             request.state.employee = employee
 
             required = _required_permission(request.method, path)
+
+            # Field roles never delete shared records, and never touch office
+            # setup. Checked before the permission map because most DELETE
+            # routes map to no permission at all and would otherwise pass.
+            if not employee["is_admin"]:
+                blocked = _field_role_write_block(employee["role"], request.method, path)
+                if blocked:
+                    return JSONResponse(
+                        status_code=403,
+                        content={"detail": blocked},
+                        headers={"Access-Control-Allow-Origin": "*"},
+                    )
 
             # Collectors are payment-only: deny every write that isn't a payment
             # action, including ones that normally need no explicit permission
@@ -1411,6 +1705,42 @@ async def enforce_write_auth(request: Request, call_next):
         )
 
     return response
+
+
+# Registered LAST so it wraps every other middleware: Starlette runs the most
+# recently added first, and this gate must reject browser traffic before any
+# auth lookup or database work happens.
+@app.middleware("http")
+async def enforce_app_only(request: Request, call_next):
+    """The domain answers the app, not the web (active when MARMATA_APP_ONLY=1)."""
+    if not APP_ONLY_MODE:
+        return await call_next(request)
+
+    path = request.url.path
+
+    # CORS preflight carries no custom headers by design — let CORSMiddleware
+    # answer it, and rely on its origin allow-list to reject foreign pages.
+    if request.method == "OPTIONS":
+        return await call_next(request)
+
+    def deny(status, detail):
+        # No CORS headers on a denial: a browser must not be able to read it.
+        return JSONResponse(status_code=status, content={"detail": detail})
+
+    if path not in _PUBLIC_PATHS:
+        # Nothing but the API exists here — no site, no docs, no static files.
+        if not path.startswith("/api/"):
+            return deny(404, "Not found")
+        if _looks_like_browser_navigation(request):
+            return deny(404, "Not found")
+        if (
+            APP_KEY
+            and not any(path.startswith(p) for p in _KEY_EXEMPT_PREFIXES)
+            and request.headers.get(_APP_KEY_HEADER, "") != APP_KEY
+        ):
+            return deny(403, "This API is reachable only from the MARMATA app")
+
+    return await call_next(request)
 
 
 @app.get("/api/activity-log")
@@ -1495,6 +1825,66 @@ async def activity_log_summary(
     return {"new_count": new_count, "latest_id": latest_id}
 
 
+# ---------------------------------------------------------------------------
+# Login throttling.
+#
+# Without this, sign-in accepts unlimited guesses as fast as they arrive, which
+# matters a great deal while accounts still share a well-known default password.
+# Counters are per (client IP, username) and held in process memory: the office
+# runs a single uvicorn worker, so a dict is sufficient and costs nothing.
+# ---------------------------------------------------------------------------
+_LOGIN_MAX_FAILURES = 8
+_LOGIN_WINDOW_SECONDS = 15 * 60
+_login_failures: dict = {}
+
+
+def _login_key(request: Request, username: str) -> tuple:
+    client = request.client.host if request.client else "unknown"
+    # Behind Cloudflare the socket peer is the tunnel, so prefer the real client.
+    forwarded = request.headers.get("cf-connecting-ip") or request.headers.get("x-forwarded-for")
+    if forwarded:
+        client = forwarded.split(",")[0].strip()
+    return (client, (username or "").strip().lower())
+
+
+def _login_guard(request: Request, username: str) -> None:
+    """Reject further attempts once a key has failed too often. Raises 429."""
+    key = _login_key(request, username)
+    entry = _login_failures.get(key)
+    if not entry:
+        return
+    count, first_seen = entry
+    age = time.time() - first_seen
+    if age > _LOGIN_WINDOW_SECONDS:
+        _login_failures.pop(key, None)
+        return
+    if count >= _LOGIN_MAX_FAILURES:
+        retry_after = int(_LOGIN_WINDOW_SECONDS - age) + 1
+        raise HTTPException(
+            status_code=429,
+            detail="Too many failed sign-in attempts. Try again later.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+
+def _login_failed(request: Request, username: str) -> None:
+    key = _login_key(request, username)
+    count, first_seen = _login_failures.get(key, (0, time.time()))
+    if time.time() - first_seen > _LOGIN_WINDOW_SECONDS:
+        count, first_seen = 0, time.time()
+    _login_failures[key] = (count + 1, first_seen)
+    # Keep the table from growing without bound on a long-running server.
+    if len(_login_failures) > 4096:
+        cutoff = time.time() - _LOGIN_WINDOW_SECONDS
+        for k, (_, seen) in list(_login_failures.items()):
+            if seen < cutoff:
+                _login_failures.pop(k, None)
+
+
+def _login_succeeded(request: Request, username: str) -> None:
+    _login_failures.pop(_login_key(request, username), None)
+
+
 def _verify_password(plain: str, password_hash: Optional[str]) -> bool:
     if not password_hash:
         return False
@@ -1514,6 +1904,15 @@ def _employee_session(row: dict) -> dict:
     permissions = get_user_permissions(int(row["id"]))
     is_admin = "Admin" in permissions
     role = _derive_role(row.get("position"), is_admin)
+    # Agents and collectors are authorised for payment writes by their ROLE, not by
+    # an RBAC assignment (see the auth middleware). Fold those grants into the
+    # session so the UI's permission guards match what the API actually allows —
+    # otherwise a collector sees "Save Payment" disabled on a request the server
+    # would have accepted.
+    if role == "agent":
+        permissions = permissions | _AGENT_PERMISSIONS
+    elif role == "collector":
+        permissions = permissions | _COLLECTOR_PERMISSIONS
     return {
         "token": row.get("auth_key") or f"emp-{row['id']}",
         "user": {
@@ -1532,10 +1931,12 @@ def _employee_session(row: dict) -> dict:
 
 
 @app.post("/api/auth/employee-login")
-async def employee_login(payload: EmployeeLoginRequest):
+async def employee_login(payload: EmployeeLoginRequest, request: Request):
     username = payload.username.strip()
     if not username or not payload.password:
         raise HTTPException(status_code=400, detail="Username and password are required")
+
+    _login_guard(request, username)
 
     row = fetch_one(
         """
@@ -1556,11 +1957,14 @@ async def employee_login(payload: EmployeeLoginRequest):
     )
 
     if not row or not _verify_password(payload.password, row.get("password_hash")):
+        _login_failed(request, username)
         raise HTTPException(status_code=401, detail="Invalid username or password")
 
     status = row.get("status")
     if status is not None and str(status).strip() not in ("", "10"):
         raise HTTPException(status_code=403, detail="This account is inactive")
+
+    _login_succeeded(request, username)
 
     # Ensure the account has a real, random session token. Legacy accounts (and any
     # whose token was cleared) otherwise fall back to a non-functional "emp-<id>"
@@ -1688,9 +2092,13 @@ async def change_own_username(payload: ChangeUsernameRequest, request: Request):
 
 
 @app.post("/api/auth/member-login")
-async def member_login(payload: MemberLoginRequest):
+async def member_login(payload: MemberLoginRequest, request: Request):
     if not payload.password:
         raise HTTPException(status_code=400, detail="Password is required")
+
+    # Member accounts bootstrap from a birth date, which is a far smaller secret
+    # than a password -- throttling matters more here, not less.
+    _login_guard(request, f"member:{payload.member_id}")
 
     row = fetch_one(
         """
@@ -1707,12 +2115,14 @@ async def member_login(payload: MemberLoginRequest):
     )
 
     if not row:
+        _login_failed(request, f"member:{payload.member_id}")
         raise HTTPException(status_code=401, detail="Invalid member ID or password")
 
     stored_hash = row.get("password_hash")
     if stored_hash:
         # Member has set a real password — verify against the bcrypt hash.
         if not _verify_password(payload.password, stored_hash):
+            _login_failed(request, f"member:{payload.member_id}")
             raise HTTPException(status_code=401, detail="Invalid member ID or password")
         must_set_password = False
     else:
@@ -1723,6 +2133,7 @@ async def member_login(payload: MemberLoginRequest):
         except HTTPException:
             supplied = None
         if not row.get("birthdate") or supplied != row["birthdate"]:
+            _login_failed(request, f"member:{payload.member_id}")
             raise HTTPException(status_code=401, detail="Invalid member ID or password")
         must_set_password = True
 
@@ -1805,7 +2216,7 @@ async def update_member_self_contact(payload: MemberSelfContactRequest, request:
                 f"UPDATE tbl_member SET {set_clause} WHERE nmem_id = %s RETURNING nmem_id",
                 tuple(values),
             )
-            updated = cur.fetchone()
+            updated = _require_row(cur.fetchone(), "Member")
         conn.commit()
 
     return {"status": "updated", "nmem_id": updated["nmem_id"]}
@@ -1877,7 +2288,7 @@ async def update_member_self_pds(payload: MemberSelfPdsRequest, request: Request
                 f"UPDATE tbl_member SET {set_clause}, mem_pds_last_edited = now() WHERE nmem_id = %s RETURNING nmem_id",
                 tuple(values),
             )
-            updated = cur.fetchone()
+            updated = _require_row(cur.fetchone(), "Member")
         conn.commit()
 
     return {"status": "updated", "nmem_id": updated["nmem_id"]}
@@ -2145,7 +2556,7 @@ async def member_notifications_mark_read(payload: NotificationMarkReadRequest, r
     return {"status": "ok"}
 
 
-# ---- Staff notifications (role-dedicated: collector / employee) ----
+# ---- Staff notifications (role-dedicated: collector / employee; admin sees all) ----
 def _staff_role(request: Request) -> str:
     caller = _caller_identity(request)
     if not caller:
@@ -2153,25 +2564,39 @@ def _staff_role(request: Request) -> str:
     return caller["role"]
 
 
+def _staff_notification_scope(role: str):
+    """SQL fragment + params limiting notifications to what this role should see.
+
+    Every _notify_staff call addresses either "employee" or "collector"; nothing
+    is ever addressed to "admin". Filtering an admin by their own role therefore
+    matched nothing and the panel sat permanently empty, even while the same
+    events were reaching everyone else. An admin oversees the whole operation, so
+    they see every role's notifications; everyone else still sees only their own.
+    """
+    if role == "admin":
+        return "TRUE", []
+    return "target_role = %s", [role]
+
+
 @app.get("/api/staff/notifications")
 async def staff_notifications(request: Request, limit: int = Query(default=50, ge=1, le=200)):
-    """Notifications dedicated to the caller's role (e.g. a collector sees only
-    collector notifications, a regular employee only employee notifications)."""
+    """Notifications for the caller: their own role's, or all of them for an admin."""
     role = _staff_role(request)
+    scope, params = _staff_notification_scope(role)
     rows = fetch_all(
-        """
-        SELECT nnotif_id, ccategory, ctitle, cmessage, clink, is_read,
+        f"""
+        SELECT nnotif_id, ccategory, ctitle, cmessage, clink, is_read, target_role,
                to_char(dcreated, 'YYYY-MM-DD HH24:MI') AS dcreated
         FROM tbl_staff_notification
-        WHERE target_role = %s
+        WHERE {scope}
         ORDER BY dcreated DESC, nnotif_id DESC
         LIMIT %s
         """,
-        (role, limit),
+        tuple(params + [limit]),
     )
     unread = fetch_one(
-        "SELECT COUNT(*) AS unread FROM tbl_staff_notification WHERE target_role = %s AND is_read = FALSE",
-        (role,),
+        f"SELECT COUNT(*) AS unread FROM tbl_staff_notification WHERE {scope} AND is_read = FALSE",
+        tuple(params),
     )
     return {"items": rows, "unread": (unread or {}).get("unread", 0), "role": role}
 
@@ -2179,28 +2604,30 @@ async def staff_notifications(request: Request, limit: int = Query(default=50, g
 @app.get("/api/staff/notifications/unread-count")
 async def staff_notifications_unread(request: Request):
     role = _staff_role(request)
+    scope, params = _staff_notification_scope(role)
     row = fetch_one(
-        "SELECT COUNT(*) AS unread FROM tbl_staff_notification WHERE target_role = %s AND is_read = FALSE",
-        (role,),
+        f"SELECT COUNT(*) AS unread FROM tbl_staff_notification WHERE {scope} AND is_read = FALSE",
+        tuple(params),
     )
     return {"unread": (row or {}).get("unread", 0)}
 
 
 @app.post("/api/staff/notifications/mark-read")
 async def staff_notifications_mark_read(payload: NotificationMarkReadRequest, request: Request):
-    """Mark this role's notifications (specific ids, or all) as read."""
+    """Mark the caller's notifications (specific ids, or all) as read."""
     role = _staff_role(request)
+    scope, params = _staff_notification_scope(role)
     with psycopg.connect(get_db_url()) as conn:
         with conn.cursor() as cur:
             if payload.all or not payload.ids:
                 cur.execute(
-                    "UPDATE tbl_staff_notification SET is_read = TRUE WHERE target_role = %s AND is_read = FALSE",
-                    (role,),
+                    f"UPDATE tbl_staff_notification SET is_read = TRUE WHERE {scope} AND is_read = FALSE",
+                    tuple(params),
                 )
             else:
                 cur.execute(
-                    "UPDATE tbl_staff_notification SET is_read = TRUE WHERE target_role = %s AND nnotif_id = ANY(%s)",
-                    (role, payload.ids),
+                    f"UPDATE tbl_staff_notification SET is_read = TRUE WHERE {scope} AND nnotif_id = ANY(%s)",
+                    tuple(params + [payload.ids]),
                 )
         conn.commit()
     return {"status": "ok"}
@@ -2210,8 +2637,11 @@ async def staff_notifications_mark_read(payload: NotificationMarkReadRequest, re
 async def list_package_requests(request: Request, status: str = Query(default=""), q: str = Query(default="")):
     """Staff view of member package inquiry requests. Includes the member's name
     and contact number so the office can call to confirm."""
-    if not _employee_for_token(_extract_token(request)):
+    caller = _caller_identity(request)
+    if not caller:
         raise HTTPException(status_code=401, detail="Employee authentication required")
+    if caller["role"] not in ("admin", "employee"):
+        raise HTTPException(status_code=403, detail="Only office employees and administrators can view package requests")
 
     filters = []
     params: list = []
@@ -2258,8 +2688,11 @@ async def list_package_requests(request: Request, status: str = Query(default=""
 @app.get("/api/package-requests/summary")
 async def package_requests_summary(request: Request):
     """Counts per status for the staff badge/overview."""
-    if not _employee_for_token(_extract_token(request)):
+    caller = _caller_identity(request)
+    if not caller:
         raise HTTPException(status_code=401, detail="Employee authentication required")
+    if caller["role"] not in ("admin", "employee"):
+        raise HTTPException(status_code=403, detail="Only office employees and administrators can view package requests")
     row = fetch_one(
         """
         SELECT
@@ -2280,6 +2713,11 @@ async def update_package_request_status(req_id: int, payload: PackageRequestStat
     Approving links the requested package to the member (tbl_member_package),
     connecting this flow to the member's packages."""
     session_employee = getattr(request.state, "employee", None)
+    caller = _caller_identity(request)
+    if not caller:
+        raise HTTPException(status_code=401, detail="Employee authentication required")
+    if caller["role"] not in ("admin", "employee"):
+        raise HTTPException(status_code=403, detail="Only office employees and administrators can process package requests")
     reviewer = session_employee.get("id") if session_employee else None
 
     status = (payload.cstatus or "").strip().title()
@@ -2463,17 +2901,40 @@ async def admin_users_summary(request: Request):
 
 @app.put("/api/admin/users/{user_id}/status")
 async def admin_set_user_status(user_id: int, payload: UserStatusRequest, request: Request):
-    """Enable or disable any user account. Disabling blocks login immediately and
-    clears the user's session token so a currently-signed-in user is kicked out.
-    Admin only; an admin cannot disable their own account."""
-    caller = _require_admin(request)
+    """Enable or disable a user account. Disabling blocks login immediately, so a
+    currently-signed-in user loses access on their next request.
+
+    Open to any account holding the "Disable User Account" permission, not just
+    admins, so the office can suspend a departing employee's login. Two limits
+    keep that safe: nobody may disable their own account, and only an admin may
+    touch another admin's."""
+    caller = _caller_identity(request)
+    if not caller:
+        raise HTTPException(status_code=401, detail="Employee authentication required")
+    caller_permissions = get_user_permissions(int(caller["id"]))
+    caller_is_admin = "Admin" in caller_permissions
+    if not caller_is_admin and ACCOUNT_STATUS_PERMISSION not in caller_permissions:
+        raise HTTPException(
+            status_code=403,
+            detail=f'Your account lacks the "{ACCOUNT_STATUS_PERMISSION}" permission',
+        )
 
     target = fetch_one('SELECT id, username FROM "user" WHERE id = %s LIMIT 1', (user_id,))
     if not target:
         raise HTTPException(status_code=404, detail="User not found")
 
-    if not payload.active and int(caller["id"]) == int(user_id):
-        raise HTTPException(status_code=400, detail="You cannot disable your own account")
+    if int(caller["id"]) == int(user_id):
+        # Guards both directions: disabling yourself locks you out, and there is
+        # no legitimate way to be signed in and re-enabling your own account.
+        raise HTTPException(status_code=400, detail="You cannot change your own account status")
+
+    # An administrator's login may only be suspended by another administrator,
+    # otherwise anyone granted this permission could lock the owners out.
+    if not caller_is_admin and "Admin" in get_user_permissions(int(user_id)):
+        raise HTTPException(
+            status_code=403,
+            detail="Only an administrator can change an administrator's account status",
+        )
 
     # Disabling is instant WITHOUT clearing the token: _employee_for_token and
     # _caller_identity both reject any account whose status isn't '10', so a
@@ -2495,14 +2956,22 @@ async def dashboard_summary(request: Request):
             """
             SELECT
                 (SELECT COUNT(*) FROM tbl_member WHERE id = %(o)s) AS total_members,
+                -- Membership type, with NULL read as 'old' the same way the
+                -- members list and its Old/New filter treat it.
+                COALESCE((SELECT COUNT(*) FROM tbl_member WHERE id = %(o)s AND LOWER(COALESCE(cmem_membership_type,'')) = 'new'), 0) AS new_members,
+                COALESCE((SELECT COUNT(*) FROM tbl_member WHERE id = %(o)s AND LOWER(COALESCE(NULLIF(cmem_membership_type,''),'old')) = 'old'), 0) AS old_members,
                 COALESCE((SELECT COUNT(*) FROM tbl_member WHERE id = %(o)s AND dmem_dateofmembership >= CURRENT_DATE - INTERVAL '7 days'), 0) AS new_members_week,
                 COALESCE((SELECT COUNT(*) FROM tbl_member WHERE id = %(o)s AND dmem_dateofmembership >= CURRENT_DATE - INTERVAL '30 days'), 0) AS new_members_month,
                 COALESCE((SELECT COUNT(*) FROM tbl_member WHERE id = %(o)s AND dmem_dateofmembership >= CURRENT_DATE - INTERVAL '1 year'), 0) AS new_members_year,
                 (SELECT COUNT(*) FROM tbl_package) AS total_packages,
                 (SELECT COUNT(*) FROM tbl_collection WHERE id = %(o)s) AS total_collections,
                 COALESCE((SELECT SUM(ncol_amount) FROM tbl_collection WHERE id = %(o)s), 0) AS total_collection_amount,
-                COALESCE((SELECT COUNT(*) FROM tbl_collection WHERE id = %(o)s AND COALESCE(isrecieved,'') ILIKE 'recieved' || '%%'), 0) AS received_payments,
-                COALESCE((SELECT COUNT(*) FROM tbl_collection WHERE id = %(o)s AND COALESCE(isrecieved,'') NOT ILIKE 'recieved' || '%%'), 0) AS pending_payments,
+                -- Anchored on the "Not" prefix rather than matching a spelling:
+                -- the column holds both 'Recieved' and 'Received', and the old
+                -- ILIKE 'recieved%%' silently counted every correctly-spelled
+                -- 'Received' row as pending.
+                COALESCE((SELECT COUNT(*) FROM tbl_collection WHERE id = %(o)s AND COALESCE(isrecieved,'') <> '' AND COALESCE(isrecieved,'') NOT ILIKE 'not%%'), 0) AS received_payments,
+                COALESCE((SELECT COUNT(*) FROM tbl_collection WHERE id = %(o)s AND (COALESCE(isrecieved,'') = '' OR COALESCE(isrecieved,'') ILIKE 'not%%')), 0) AS pending_payments,
                 COALESCE((SELECT COUNT(*) FROM tbl_member WHERE id = %(o)s AND COALESCE(cmem_status,'') ILIKE 'rendered' || '%%'), 0) AS rendered_members,
                 COALESCE((SELECT COUNT(*) FROM tbl_member WHERE id = %(o)s AND COALESCE(cmem_status,'') ILIKE 'unrendered' || '%%'), 0) AS unrendered_members,
                 COALESCE((
@@ -2519,15 +2988,20 @@ async def dashboard_summary(request: Request):
         """
         SELECT
             (SELECT COUNT(*) FROM tbl_member) AS total_members,
+            -- Membership type, with NULL read as 'old' the same way the members
+            -- list and its Old/New filter treat it.
+            COALESCE((SELECT COUNT(*) FROM tbl_member WHERE LOWER(COALESCE(cmem_membership_type,'')) = 'new'), 0) AS new_members,
+            COALESCE((SELECT COUNT(*) FROM tbl_member WHERE LOWER(COALESCE(NULLIF(cmem_membership_type,''),'old')) = 'old'), 0) AS old_members,
             COALESCE((SELECT COUNT(*) FROM tbl_member WHERE dmem_dateofmembership >= CURRENT_DATE - INTERVAL '7 days'), 0) AS new_members_week,
             COALESCE((SELECT COUNT(*) FROM tbl_member WHERE dmem_dateofmembership >= CURRENT_DATE - INTERVAL '30 days'), 0) AS new_members_month,
             COALESCE((SELECT COUNT(*) FROM tbl_member WHERE dmem_dateofmembership >= CURRENT_DATE - INTERVAL '1 year'), 0) AS new_members_year,
             (SELECT COUNT(*) FROM tbl_package) AS total_packages,
             (SELECT COUNT(*) FROM tbl_collection) AS total_collections,
             COALESCE((SELECT SUM(ncol_amount) FROM tbl_collection), 0) AS total_collection_amount,
-            COALESCE((SELECT SUM(ncol_amount) FROM tbl_collection WHERE COALESCE(isrecieved, '') ILIKE 'recieved' || '%%'), 0) AS total_received_amount,
-            COALESCE((SELECT COUNT(*) FROM tbl_collection WHERE COALESCE(isrecieved, '') ILIKE 'recieved' || '%%'), 0) AS received_payments,
-            COALESCE((SELECT COUNT(*) FROM tbl_collection WHERE COALESCE(isrecieved, '') NOT ILIKE 'recieved' || '%%'), 0) AS pending_payments,
+            -- Spelling-agnostic: see the note on the agent-scoped query above.
+            COALESCE((SELECT SUM(ncol_amount) FROM tbl_collection WHERE COALESCE(isrecieved, '') <> '' AND COALESCE(isrecieved, '') NOT ILIKE 'not%%'), 0) AS total_received_amount,
+            COALESCE((SELECT COUNT(*) FROM tbl_collection WHERE COALESCE(isrecieved, '') <> '' AND COALESCE(isrecieved, '') NOT ILIKE 'not%%'), 0) AS received_payments,
+            COALESCE((SELECT COUNT(*) FROM tbl_collection WHERE COALESCE(isrecieved, '') = '' OR COALESCE(isrecieved, '') ILIKE 'not%%'), 0) AS pending_payments,
             COALESCE((SELECT COUNT(*) FROM tbl_member WHERE COALESCE(cmem_status, '') ILIKE 'rendered' || '%%'), 0) AS rendered_members,
             COALESCE((SELECT COUNT(*) FROM tbl_member WHERE COALESCE(cmem_status, '') ILIKE 'unrendered' || '%%'), 0) AS unrendered_members,
             COALESCE((
@@ -2700,7 +3174,7 @@ async def create_package(payload: PackageWriteRequest):
                     payload.cpackage_free or "",
                 ),
             )
-            created = cur.fetchone()
+            created = _require_row(cur.fetchone(), "Package")
         conn.commit()
 
     return {"status": "created", "npackage_id": created["npackage_id"]}
@@ -2757,7 +3231,7 @@ async def create_package_inclusion(package_id: int, payload: PackageInclusionWri
                 """,
                 (package_id, payload.cinclusion_category, payload.cinclusion_benefits),
             )
-            created = cur.fetchone()
+            created = _require_row(cur.fetchone(), "Package inclusion")
         conn.commit()
 
     return {"status": "created", "ninclusion_id": created["ninclusion_id"]}
@@ -2864,8 +3338,19 @@ async def collection_report(
         params.append(f"%{c_comstatus}%")
 
     if isrecieved:
-        filters.append("COALESCE(c.isrecieved, '') ILIKE %s")
-        params.append(f"%{isrecieved}%")
+        # The column holds three spellings -- 'Recieved', 'Received' and
+        # 'Not Recieved'. A plain substring match cannot separate them, because
+        # 'Not Recieved' CONTAINS 'Recieved': filtering for received payments
+        # used to return all 121,495 rows instead of the 82,782 actually
+        # received. Anchor on the "Not" prefix instead, which is unambiguous.
+        wanted = isrecieved.strip().lower()
+        if wanted in ("received", "recieved", "yes", "true"):
+            filters.append("COALESCE(c.isrecieved, '') NOT ILIKE 'not%%' AND COALESCE(c.isrecieved, '') <> ''")
+        elif wanted in ("not received", "not recieved", "not_received", "pending", "no", "false"):
+            filters.append("COALESCE(c.isrecieved, '') ILIKE 'not%%'")
+        else:
+            filters.append("COALESCE(c.isrecieved, '') ILIKE %s")
+            params.append(f"%{isrecieved}%")
 
     if date_from and date_to:
         filters.append("c.dcol_or_date BETWEEN %s::date AND %s::date")
@@ -2905,6 +3390,7 @@ async def collection_report(
                 COALESCE(cu.last_name, u.last_name, ''),
                 CASE WHEN COALESCE(cu.suffix, u.suffix, '') <> '' THEN ' ' || COALESCE(cu.suffix, u.suffix) ELSE '' END
             ) AS collector_name,
+            {_COLLECTOR_LABEL_SQL} AS collector_label,
             COALESCE(NULLIF(substring(COALESCE(m.ncommission, '') from '[-+]?[0-9]*\\.?[0-9]+'), ''), '0')::numeric AS commission_rate,
             COALESCE(c.nagent_commission, 0) AS agent_commission_rate
         FROM tbl_collection c
@@ -2912,8 +3398,13 @@ async def collection_report(
         LEFT JOIN tbl_member_package mp ON mp.nmp_id = c.nmp_id
         LEFT JOIN tbl_package p ON p.npackage_id = mp.npackage_id
         LEFT JOIN "user" cu ON cu.id = c.collector_user_id
-        LEFT JOIN tbl_employee e ON e.emp_id = c.id
-        LEFT JOIN "user" u ON u.id = e.nuser_id
+        -- c.id is a user id, not an employee id: create_collection writes the
+        -- same collector_id into both `id` and `collector_user_id`, and the FK
+        -- on the column is REFERENCES "user"(id). Resolving it through
+        -- tbl_employee.emp_id matched an unrelated person -- 120,817 rows
+        -- recorded by user 554 (Marietto Kingsley Mata) rendered as employee
+        -- 554 (JUN TRIGO).
+        LEFT JOIN "user" u ON u.id = c.id{_COLLECTOR_LABEL_JOIN}
         {where_clause}
         ORDER BY c.dcol_or_date DESC, c.ccol_or_number DESC
         LIMIT %s OFFSET %s
@@ -2921,9 +3412,28 @@ async def collection_report(
 
     rows = fetch_all(sql, (*params, limit, offset))
 
-    total_amount = sum(_coerce_float(row["amount"]) for row in rows)
-    total_commission = sum(_coerce_float(row["amount"]) * _coerce_float(row["commission_rate"]) for row in rows)
-    total_agent_commission = sum(_coerce_float(row["amount"]) * _coerce_float(row["agent_commission_rate"]) for row in rows)
+    # GROSS is what the members actually handed over. NET is what the chapel
+    # keeps once both commissions are paid out of it, so it is computed per row
+    # (each payment carries its own office and agent rate) and then summed --
+    # applying an average rate to the total would be wrong whenever the rates
+    # differ between payments, which they do.
+    total_amount = 0.0
+    total_commission = 0.0
+    total_agent_commission = 0.0
+    for row in rows:
+        amount = _coerce_float(row["amount"])
+        office = amount * _coerce_float(row["commission_rate"])
+        agent = amount * _coerce_float(row["agent_commission_rate"])
+        # Per-row figures so the grid can show the same breakdown as the totals.
+        row["gross_amount"] = amount
+        row["office_commission"] = office
+        row["agent_commission"] = agent
+        row["net_amount"] = amount - office - agent
+        total_amount += amount
+        total_commission += office
+        total_agent_commission += agent
+
+    total_net = total_amount - total_commission - total_agent_commission
 
     return {
         "rows": rows,
@@ -2933,6 +3443,9 @@ async def collection_report(
             "total_commission": total_commission,
             "total_office_commission": total_commission,
             "total_agent_commission": total_agent_commission,
+            # Gross = collected from members. Net = gross less both commissions.
+            "total_gross": total_amount,
+            "total_net": total_net,
         },
         "filters": {
             "q": q,
@@ -2960,6 +3473,8 @@ async def collection_detail(or_number: str):
             COALESCE(c.isrecieved, 'N/A') AS isrecieved,
             c.nagent_commission AS agent_commission,
             COALESCE(NULLIF(c.payment_type, ''), 'Contribution') AS payment_type,
+            c.member_signature,
+            to_char(c.dsignature_at, 'YYYY-MM-DD HH24:MI') AS signed_at,
             c.nmp_id,
             CONCAT(
                 COALESCE(m.cmem_fname, ''),
@@ -2970,16 +3485,19 @@ async def collection_detail(or_number: str):
             ) AS member_name,
             COALESCE(p.cpackage_name, 'N/A') AS package_name,
             COALESCE(p.npackage_price, 0) AS package_price,
-            COALESCE(u.first_name, '') AS first_name,
-            COALESCE(u.middle_name, '') AS middle_name,
-            COALESCE(u.last_name, '') AS last_name,
-            COALESCE(u.suffix, '') AS suffix
+            COALESCE(cu.first_name, u.first_name, '') AS first_name,
+            COALESCE(cu.middle_name, u.middle_name, '') AS middle_name,
+            COALESCE(cu.last_name, u.last_name, '') AS last_name,
+            COALESCE(cu.suffix, u.suffix, '') AS suffix,
+            """ + _COLLECTOR_LABEL_SQL + """ AS collector_label
         FROM tbl_collection c
         LEFT JOIN tbl_member m ON m.nmem_id = c.nmem_id
         LEFT JOIN tbl_member_package mp ON mp.nmp_id = c.nmp_id
         LEFT JOIN tbl_package p ON p.npackage_id = mp.npackage_id
-        LEFT JOIN tbl_employee e ON e.emp_id = c.id
-        LEFT JOIN "user" u ON u.id = e.nuser_id
+        -- Same fix as the report query: prefer collector_user_id, then fall
+        -- back to c.id read as the user id it actually is.
+        LEFT JOIN "user" cu ON cu.id = c.collector_user_id
+        LEFT JOIN "user" u ON u.id = c.id""" + _COLLECTOR_LABEL_JOIN + """
         WHERE c.ccol_or_number = %s
         LIMIT 1
         """,
@@ -3041,7 +3559,7 @@ async def master_data_create(entity: str, payload: dict):
     with psycopg.connect(get_db_url(), row_factory=dict_row) as conn:
         with conn.cursor() as cur:
             cur.execute(sql, tuple(fields[column] for column in column_names))
-            created = cur.fetchone()
+            created = _require_row(cur.fetchone(), "Record")
         conn.commit()
 
     return {"status": "created", config["pk"]: created[config["pk"]]}
@@ -3081,23 +3599,60 @@ async def master_data_delete(entity: str, record_id: int):
     return {"status": "deleted", config["pk"]: record_id}
 
 
+_SIGNATURE_PREFIX = "data:image/png;base64,"
+_SIGNATURE_MAX_CHARS = 1_500_000  # ~1.1 MB of PNG — far above a real ink trace
+
+
+def _clean_signature(raw: Optional[str], *, required: bool) -> Optional[str]:
+    """Validate a member's e-signature data URL before it is stored."""
+    value = (raw or "").strip()
+    if not value:
+        if required:
+            raise HTTPException(
+                status_code=400,
+                detail="The member's signature is required to record a payment.",
+            )
+        return None
+    if not value.startswith(_SIGNATURE_PREFIX):
+        raise HTTPException(status_code=400, detail="Signature must be a PNG data URL.")
+    if len(value) > _SIGNATURE_MAX_CHARS:
+        raise HTTPException(status_code=400, detail="Signature image is too large.")
+    return value
+
+
 @app.post("/api/collections")
 async def create_collection(payload: CollectionWriteRequest, request: Request):
-    # Default the collector to the signed-in employee so agent-recorded payments
-    # are owned by that agent (drives commission and row-level scoping).
+    # Who the payment is credited to. An explicit collector wins (the office
+    # records payments on behalf of an agent who collected in the field); left
+    # blank it falls back to whoever is signed in, so a payment is never
+    # attributed to an unrelated account the way it was before.
     session_employee = getattr(request.state, "employee", None)
     collector_hint = payload.collector_id
-    if collector_hint is None and session_employee:
-        collector_hint = session_employee.get("id")
+    if collector_hint is None:
+        collector_hint = (session_employee or {}).get("id")
 
     # Both statuses follow WHO saved the payment:
-    #   • Receipt: agent -> "Pending" (an employee confirms later); employee/admin -> "Received".
+    #   • Receipt: money collected in the field (agent or collector) lands as
+    #     "Pending" until a regular employee/admin confirms it was turned in;
+    #     a payment taken at the office by employee/admin is "Received" already.
     #   • Commission: agent -> "Yes" (it earns the agent a commission, whose % the
-    #     regular employee sets afterwards); employee/admin -> "No" (not a commission).
+    #     regular employee sets afterwards); everyone else -> "No" (not a commission).
     caller_role = (session_employee or {}).get("role")
-    received_override = payload.isrecieved or ("Pending" if caller_role == "agent" else "Received")
-    commission_override = payload.c_comstatus or ("Yes" if caller_role == "agent" else "No")
+    # agent_collector belongs here too: they collect in the field like an agent,
+    # so their money is equally unconfirmed until the office counts it in.
+    collected_in_field = caller_role in ("agent", "agent_collector", "collector")
+    earns_commission = caller_role in ("agent", "agent_collector")
+    if collected_in_field:
+        # A field collection is ALWAYS Pending, whatever the client sent. Without
+        # this an agent could post isrecieved="Received" straight to the API and
+        # confirm their own remittance, which is exactly what the office check
+        # exists to prevent.
+        received_override = "Pending"
+    else:
+        received_override = payload.isrecieved or "Received"
+    commission_override = payload.c_comstatus or ("Yes" if earns_commission else "No")
     payment_type = (payload.payment_type or "").strip() or "Contribution"
+    signature = _clean_signature(payload.member_signature, required=True)
 
     with psycopg.connect(get_db_url(), row_factory=dict_row) as conn:
         with conn.cursor() as cur:
@@ -3126,7 +3681,20 @@ async def create_collection(payload: CollectionWriteRequest, request: Request):
             # prefix so system numbers (e.g. OR26000001) are clearly distinct from the
             # pre-printed receipt numbers a collector types in manually.
             or_number = (payload.ccol_or_number or "").strip()
-            if not or_number:
+            if len(or_number) > OR_NUMBER_MAX_LENGTH:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"OR number cannot be longer than {OR_NUMBER_MAX_LENGTH} characters.",
+                )
+            if or_number:
+                cur.execute("SELECT 1 FROM tbl_collection WHERE ccol_or_number = %s", (or_number,))
+                if cur.fetchone():
+                    # Otherwise this surfaced as a raw duplicate-key 500.
+                    raise HTTPException(
+                        status_code=409,
+                        detail=f"OR number {or_number} is already used by another payment.",
+                    )
+            else:
                 or_number = _next_serial(cur, "tbl_collection", "ccol_or_number", f"OR{date.today().year % 100:02d}", 6)
 
             cur.execute(
@@ -3143,8 +3711,10 @@ async def create_collection(payload: CollectionWriteRequest, request: Request):
                     isrecieved,
                     nagent_commission,
                     collector_user_id,
-                    payment_type
-                ) VALUES (%s, %s, %s, %s, %s::date, %s::date, %s, %s, %s, %s, %s, %s)
+                    payment_type,
+                    member_signature,
+                    dsignature_at
+                ) VALUES (%s, %s, %s, %s, %s::date, %s::date, %s, %s, %s, %s, %s, %s, %s, now())
                 RETURNING ccol_or_number
                 """,
                 (
@@ -3160,9 +3730,10 @@ async def create_collection(payload: CollectionWriteRequest, request: Request):
                     _coerce_float(payload.agent_commission) if payload.agent_commission is not None else None,
                     collector_id,  # the user.id of whoever recorded this payment
                     payment_type,
+                    signature,
                 ),
             )
-            created = cur.fetchone()
+            created = _require_row(cur.fetchone(), "Payment")
 
             # Let the member know a payment landed on their account.
             _notify_member(
@@ -3175,21 +3746,29 @@ async def create_collection(payload: CollectionWriteRequest, request: Request):
                 "#payments",
             )
 
-            # Agent-recorded payments come in as Pending — regular employees confirm
-            # them and set the commission, so flag it for the office to action.
-            if caller_role == "agent":
+            # Field-collected payments come in as Pending — a regular employee
+            # confirms the money was turned in (and sets an agent's commission),
+            # so flag it for the office to action.
+            if collected_in_field:
                 mem = fetch_one(
                     "SELECT CONCAT(COALESCE(cmem_fname,''),' ',COALESCE(cmem_lname,'')) AS name FROM tbl_member WHERE nmem_id = %s",
                     (payload.nmem_id,),
                 )
                 member_name = ((mem or {}).get("name") or f"Member {payload.nmem_id}").strip()
+                is_agent = caller_role == "agent"
+                follow_up = (
+                    "Confirm it and set the commission."
+                    if is_agent
+                    else "Confirm it once the money is turned in."
+                )
                 _notify_staff(
                     cur,
                     "employee",
                     "payment",
-                    "Agent payment to confirm",
-                    f"An agent recorded a PHP {_coerce_float(payload.ncol_amount):,.2f} payment for {member_name} "
-                    f"(OR {created['ccol_or_number']}). Confirm it and set the commission.",
+                    f"{caller_role.capitalize()} payment to confirm",
+                    f"{'An' if is_agent else 'A'} {caller_role} recorded a PHP "
+                    f"{_coerce_float(payload.ncol_amount):,.2f} payment for {member_name} "
+                    f"(OR {created['ccol_or_number']}). {follow_up}",
                     "collections.html",
                 )
         conn.commit()
@@ -3198,12 +3777,13 @@ async def create_collection(payload: CollectionWriteRequest, request: Request):
 
 
 @app.put("/api/collections/{or_number}")
-async def update_collection(or_number: str, payload: CollectionWriteRequest):
+async def update_collection(or_number: str, payload: CollectionWriteRequest, request: Request):
     with psycopg.connect(get_db_url(), row_factory=dict_row) as conn:
         with conn.cursor() as cur:
             existing = fetch_one(
                 """
-                SELECT ccol_or_number, isrecieved, c_comstatus, payment_type, nmp_id
+                SELECT ccol_or_number, isrecieved, c_comstatus, payment_type, nmp_id,
+                       id, collector_user_id
                 FROM tbl_collection
                 WHERE ccol_or_number = %s
                 LIMIT 1
@@ -3214,14 +3794,50 @@ async def update_collection(or_number: str, payload: CollectionWriteRequest):
             if not existing:
                 raise HTTPException(status_code=404, detail="Collection not found")
 
+            # The OR number is editable. It was previously only ever used in the
+            # WHERE clause, so retyping it in the form appeared to save and then
+            # silently kept the old number.
+            new_or = (payload.ccol_or_number or "").strip() or or_number
+            if len(new_or) > OR_NUMBER_MAX_LENGTH:
+                # ccol_or_number is VARCHAR(10); without this the database raises
+                # "value too long", which reached the user as a bare 500.
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"OR number cannot be longer than {OR_NUMBER_MAX_LENGTH} characters.",
+                )
+            if new_or != or_number:
+                cur.execute("SELECT 1 FROM tbl_collection WHERE ccol_or_number = %s", (new_or,))
+                if cur.fetchone():
+                    raise HTTPException(
+                        status_code=409,
+                        detail=f"OR number {new_or} is already used by another payment.",
+                    )
+
             nmp_id = payload.nmp_id if payload.nmp_id is not None else existing.get("nmp_id")
             context = _member_collection_context(conn, payload.nmem_id, nmp_id)
-            collector_id = _resolve_collector_id(conn, payload.collector_id)
+            # An explicit collector reassigns the payment; blank keeps whoever
+            # recorded it. It must never fall through to "some other user" --
+            # that is what silently re-credited payments to the lowest user id
+            # in the table on every edit.
+            collector_id = payload.collector_id
+            if collector_id is None:
+                collector_id = existing.get("collector_user_id") or existing.get("id")
+            if collector_id is None:
+                collector_id = _resolve_collector_id(conn, payload.collector_id)
             payment_type = (payload.payment_type or "").strip() or existing.get("payment_type") or "Contribution"
+            # Optional on edit: a blank pad keeps the signature captured at payment time.
+            signature = _clean_signature(payload.member_signature, required=False)
             # Preserve the existing statuses on edit — a regular employee editing an
             # agent's payment (to set the commission %) must not flip Yes/No or the
             # Pending/Received receipt state.
-            received_keep = payload.isrecieved or existing.get("isrecieved") or "Pending"
+            # A field role may correct a payment's details but never its receipt
+            # state: confirming money was turned in is the office's check on the
+            # field, so their edit keeps whatever the payment already had.
+            caller_role = (getattr(request.state, "employee", None) or {}).get("role")
+            if caller_role in ("agent", "agent_collector", "collector"):
+                received_keep = existing.get("isrecieved") or "Pending"
+            else:
+                received_keep = payload.isrecieved or existing.get("isrecieved") or "Pending"
             commission_keep = payload.c_comstatus or existing.get("c_comstatus") or "No"
             commission_status, received_status, _ = _derive_collection_flags(
                 context,
@@ -3236,37 +3852,96 @@ async def update_collection(or_number: str, payload: CollectionWriteRequest):
                 """
                 UPDATE tbl_collection
                 SET
+                    ccol_or_number = %s,
                     nmem_id = %s,
                     nmp_id = %s,
                     ncol_amount = %s,
                     dcol_or_date = %s::date,
                     dcol_date_reg = %s::date,
                     id = %s,
+                    -- Both attribution columns move together. COALESCE here
+                    -- would pin the old value and make a deliberate reassign
+                    -- appear to save while changing nothing.
+                    collector_user_id = %s,
                     c_comstatus = %s,
                     isrecieved = %s,
                     nagent_commission = %s,
-                    payment_type = %s
+                    payment_type = %s,
+                    member_signature = COALESCE(%s::text, member_signature),
+                    dsignature_at = CASE WHEN %s::text IS NULL THEN dsignature_at ELSE now() END
                 WHERE ccol_or_number = %s
                 RETURNING ccol_or_number
                 """,
                 (
+                    new_or,
                     payload.nmem_id,
                     nmp_id,
                     _coerce_float(payload.ncol_amount),
                     or_date,
                     date.today().isoformat(),
                     collector_id,
+                    collector_id,
                     commission_status,
                     received_status,
                     _coerce_float(payload.agent_commission) if payload.agent_commission is not None else None,
                     payment_type,
+                    signature,
+                    signature,
                     or_number,
                 ),
             )
             updated = cur.fetchone()
+            if not updated:
+                # Previously this fell through and raised a TypeError, surfacing
+                # as an opaque 500 instead of saying what went wrong.
+                raise HTTPException(status_code=404, detail=f"Collection {or_number} could not be updated.")
+
+            if new_or != or_number:
+                # Claims reference the OR by value (no FK), so carry the rename
+                # across or the claim silently loses its payment.
+                cur.execute(
+                    "UPDATE tbl_claims SET ccol_or_number = %s WHERE ccol_or_number = %s",
+                    (new_or, or_number),
+                )
         conn.commit()
 
     return {"status": "updated", "ccol_or_number": updated["ccol_or_number"]}
+
+
+@app.delete("/api/collections/{or_number}")
+async def delete_collection(or_number: str):
+    """Remove a single payment. Deliberately one row at a time -- there is no
+    bulk delete, and nothing here touches the member or their other payments."""
+    with psycopg.connect(get_db_url(), row_factory=dict_row) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT ccol_or_number, nmem_id, ncol_amount FROM tbl_collection"
+                " WHERE ccol_or_number = %s LIMIT 1",
+                (or_number,),
+            )
+            row = cur.fetchone()
+            if not row:
+                raise HTTPException(status_code=404, detail=f"Payment {or_number} not found.")
+
+            # Claims reference the OR by value with no FK, so a delete would
+            # leave the claim pointing at a receipt that no longer exists.
+            cur.execute("SELECT COUNT(*) AS n FROM tbl_claims WHERE ccol_or_number = %s", (or_number,))
+            linked = cur.fetchone()["n"]
+            if linked:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"OR {or_number} is attached to {linked} claim(s). Detach it there first.",
+                )
+
+            cur.execute("DELETE FROM tbl_collection WHERE ccol_or_number = %s", (or_number,))
+        conn.commit()
+
+    return {
+        "status": "deleted",
+        "ccol_or_number": row["ccol_or_number"],
+        "nmem_id": row["nmem_id"],
+        "ncol_amount": float(row["ncol_amount"] or 0),
+    }
 
 
 @app.post("/api/collections/{or_number}/receive")
@@ -3276,7 +3951,8 @@ async def receive_collection(or_number: str, request: Request):
     caller = _caller_identity(request)
     if not caller:
         raise HTTPException(status_code=401, detail="Employee authentication required")
-    if caller["role"] == "agent":
+    # Whoever collected in the field must not sign off on their own hand-over.
+    if caller["role"] in ("agent", "collector"):
         raise HTTPException(status_code=403, detail="Only a regular employee or admin can mark a payment as received")
 
     with psycopg.connect(get_db_url(), row_factory=dict_row) as conn:
@@ -3434,7 +4110,7 @@ async def create_plan_assignment(payload: PlanAssignmentRequest, request: Reques
                     moved_payments,
                 ),
             )
-            created = cur.fetchone()
+            created = _require_row(cur.fetchone(), "Plan assignment")
         conn.commit()
     return {
         "status": "created",
@@ -3893,10 +4569,41 @@ def _save_crc_review(payload: ClaimReviewRequest):
 
 
 @app.get("/api/members/recent")
-async def recent_members(request: Request, limit: int = Query(default=20, ge=1, le=500), offset: int = Query(default=0, ge=0)):
+async def recent_members(
+    request: Request,
+    limit: int = Query(default=20, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    membership_type: Optional[str] = Query(default=None),
+    status: Optional[str] = Query(default=None),
+    approval: Optional[str] = Query(default=None),
+):
     owner = _agent_owner_id(request)
-    owner_clause = "WHERE m.id = %s" if owner is not None else ""
-    params = ([owner, limit, offset] if owner is not None else [limit, offset])
+    clauses = []
+    lead: list = []
+    if owner is not None:
+        clauses.append("m.id = %s")
+        lead.append(owner)
+    # 'old' / 'new'. Legacy rows may be NULL or blank, which the app treats as
+    # 'old' everywhere else, so match that here rather than dropping them.
+    wanted_type = (membership_type or "").strip().lower()
+    if wanted_type == "new":
+        clauses.append("LOWER(COALESCE(m.cmem_membership_type, '')) = 'new'")
+    elif wanted_type == "old":
+        clauses.append("LOWER(COALESCE(NULLIF(m.cmem_membership_type, ''), 'old')) = 'old'")
+    # Plan status. Anchored on the prefix so 'unrendered' cannot be swallowed by
+    # a 'rendered' match, and so 'Rendered'/'Unrendered' variants all land.
+    wanted_status = (status or "").strip().lower()
+    if wanted_status == "rendered":
+        clauses.append("COALESCE(m.cmem_status,'') ILIKE 'rendered%%'")
+    elif wanted_status == "unrendered":
+        clauses.append("COALESCE(m.cmem_status,'') ILIKE 'unrendered%%'")
+    # Approval state, so the office can work the queue of field enrolments.
+    wanted_approval = (approval or "").strip().lower()
+    if wanted_approval in ("pending", "approved", "declined"):
+        clauses.append("LOWER(COALESCE(m.cmem_approval_status, 'approved')) = %s")
+        lead.append(wanted_approval)
+    owner_clause = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+    params = lead + [limit, offset]
     return fetch_all(
         f"""
         SELECT
@@ -3915,9 +4622,28 @@ async def recent_members(request: Request, limit: int = Query(default=20, ge=1, 
             COALESCE(m.cmem_status, 'N/A') AS status,
             COALESCE(m.cmem_membership_type, 'old') AS membership_type,
             COALESCE(p.cpackage_name, 'N/A') AS package_name,
-            COALESCE(m.ncommission, '0') AS commission
+            COALESCE(m.ncommission, '0') AS commission,
+            -- Agent the member is booked under (tbl_member.id -> "user").
+            m.id AS agent_user_id,
+            NULLIF(TRIM(CONCAT(COALESCE(a.first_name,''), ' ', COALESCE(a.last_name,''))), '') AS agent_name,
+            -- Office staff show as their collection table, agents by name.
+            NULLIF(TRIM({_AGENT_LABEL_SQL}), '') AS agent_label,
+            COALESCE(ap.cpost_name,'') AS agent_position,
+            -- When the package was actually used. dstatus_date is a generic
+            -- "status changed on" date, so it is only meaningful as a rendered
+            -- date when the member is in fact Rendered.
+            CASE WHEN COALESCE(m.cmem_status,'') ILIKE 'rendered%%'
+                 THEN to_char(m.dstatus_date, 'YYYY-MM-DD') END AS rendered_date,
+            COALESCE(m.cmem_series_no, '') AS series_no,
+            COALESCE(m.cmem_approval_status, 'Approved') AS approval_status,
+            -- Age in whole years, derived so it can never drift out of date the
+            -- way a stored number would.
+            CASE WHEN m.dmem_birhdate IS NOT NULL
+                 THEN date_part('year', age(m.dmem_birhdate))::int END AS age
         FROM tbl_member m
         LEFT JOIN tbl_package p ON p.npackage_id = m.npackage_id
+        LEFT JOIN "user" a ON a.id = m.id
+        LEFT JOIN tbl_position ap ON ap.npost_id = a.npost_id
         {owner_clause}
         ORDER BY m.dmem_dateofmembership DESC NULLS LAST, m.nmem_id DESC
         LIMIT %s OFFSET %s
@@ -3927,13 +4653,40 @@ async def recent_members(request: Request, limit: int = Query(default=20, ge=1, 
 
 
 @app.get("/api/members/search")
-async def search_members(request: Request, q: str = Query(default=""), limit: int = Query(default=20, ge=1, le=500), offset: int = Query(default=0, ge=0)):
+async def search_members(
+    request: Request,
+    q: str = Query(default=""),
+    limit: int = Query(default=20, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    membership_type: Optional[str] = Query(default=None),
+    status: Optional[str] = Query(default=None),
+    approval: Optional[str] = Query(default=None),
+):
     query_text = f"%{q.strip()}%"
     owner = _agent_owner_id(request)
-    owner_clause = "AND m.id = %s" if owner is not None else ""
-    params = [query_text, query_text, query_text, query_text]
+    # name, nmem_id, series (as stored), series (unpadded), status, package
+    params = [query_text, query_text, query_text, query_text, query_text, query_text]
+    extra = []
     if owner is not None:
+        extra.append("m.id = %s")
         params.append(owner)
+    wanted_type = (membership_type or "").strip().lower()
+    if wanted_type == "new":
+        extra.append("LOWER(COALESCE(m.cmem_membership_type, '')) = 'new'")
+    elif wanted_type == "old":
+        extra.append("LOWER(COALESCE(NULLIF(m.cmem_membership_type, ''), 'old')) = 'old'")
+    # Plan status, anchored on the prefix (see recent_members).
+    wanted_status = (status or "").strip().lower()
+    if wanted_status == "rendered":
+        extra.append("COALESCE(m.cmem_status,'') ILIKE 'rendered%%'")
+    elif wanted_status == "unrendered":
+        extra.append("COALESCE(m.cmem_status,'') ILIKE 'unrendered%%'")
+    # Approval state (see recent_members).
+    wanted_approval = (approval or "").strip().lower()
+    if wanted_approval in ("pending", "approved", "declined"):
+        extra.append("LOWER(COALESCE(m.cmem_approval_status, 'approved')) = %s")
+        params.append(wanted_approval)
+    owner_clause = ("AND " + " AND ".join(extra)) if extra else ""
     params.append(limit)
     params.append(offset)
 
@@ -3955,9 +4708,26 @@ async def search_members(request: Request, q: str = Query(default=""), limit: in
             COALESCE(m.cmem_status, 'N/A') AS status,
             COALESCE(m.cmem_membership_type, 'old') AS membership_type,
             COALESCE(p.cpackage_name, 'N/A') AS package_name,
-            COALESCE(m.ncommission, '0') AS commission
+            COALESCE(m.ncommission, '0') AS commission,
+            -- Agent the member is booked under (tbl_member.id -> "user").
+            m.id AS agent_user_id,
+            NULLIF(TRIM(CONCAT(COALESCE(a.first_name,''), ' ', COALESCE(a.last_name,''))), '') AS agent_name,
+            -- Office staff show as their collection table, agents by name.
+            NULLIF(TRIM({_AGENT_LABEL_SQL}), '') AS agent_label,
+            COALESCE(ap.cpost_name,'') AS agent_position,
+            -- Only meaningful as a rendered date when the member is Rendered.
+            CASE WHEN COALESCE(m.cmem_status,'') ILIKE 'rendered%%'
+                 THEN to_char(m.dstatus_date, 'YYYY-MM-DD') END AS rendered_date,
+            COALESCE(m.cmem_series_no, '') AS series_no,
+            COALESCE(m.cmem_approval_status, 'Approved') AS approval_status,
+            -- Age in whole years, derived so it can never drift out of date the
+            -- way a stored number would.
+            CASE WHEN m.dmem_birhdate IS NOT NULL
+                 THEN date_part('year', age(m.dmem_birhdate))::int END AS age
         FROM tbl_member m
         LEFT JOIN tbl_package p ON p.npackage_id = m.npackage_id
+        LEFT JOIN "user" a ON a.id = m.id
+        LEFT JOIN tbl_position ap ON ap.npost_id = a.npost_id
         WHERE
             (CONCAT(
                 COALESCE(m.cmem_fname, ''),
@@ -3969,6 +4739,10 @@ async def search_members(request: Request, q: str = Query(default=""), limit: in
                 COALESCE(m.cmem_suffix, '')
             ) ILIKE %s
             OR CAST(m.nmem_id AS TEXT) ILIKE %s
+            -- Series number, both as stored ("000311") and without the padding
+            -- ("311"), so either way of typing it finds the member.
+            OR COALESCE(m.cmem_series_no, '') ILIKE %s
+            OR LTRIM(COALESCE(m.cmem_series_no, ''), '0') ILIKE %s
             OR COALESCE(m.cmem_status, '') ILIKE %s
             OR COALESCE(p.cpackage_name, '') ILIKE %s)
             {owner_clause}
@@ -3977,6 +4751,30 @@ async def search_members(request: Request, q: str = Query(default=""), limit: in
         """,
         tuple(params),
     )
+
+
+@app.get("/api/members/next-id")
+async def next_member_id():
+    """Preview the id a member would get if the form's Member ID is left blank.
+
+    Declared before /api/members/{member_id} routes so the literal path wins.
+    This is a preview, not a reservation: two people adding a member at the same
+    moment see the same number, and whoever saves second gets the following one.
+    """
+    # Predict what the SEQUENCE will hand out, not merely max+1: the two can
+    # drift apart (setval is not rolled back by a transaction, so a stray call
+    # leaves the sequence permanently ahead), and a hint that disagrees with the
+    # id actually assigned is worse than no hint.
+    row = fetch_one(
+        """
+        SELECT GREATEST(
+                 (SELECT COALESCE(MAX(nmem_id), 0) FROM tbl_member),
+                 (SELECT CASE WHEN is_called THEN last_value ELSE last_value - 1 END
+                    FROM tbl_member_nmem_id_seq)
+               ) + 1 AS next_id
+        """
+    )
+    return {"next_id": int(row["next_id"]) if row and row.get("next_id") is not None else 1}
 
 
 @app.post("/api/members")
@@ -3989,38 +4787,96 @@ async def create_member(payload: MemberWriteRequest, request: Request):
         payload.dmem_dateofmembership, "membership date", default_today=True
     )
 
-    # Attribute the record to the signed-in employee when available.
+    # Who the member is booked under. An explicit agent wins (the office enrols
+    # a member an agent brought in); left blank it falls back to whoever is
+    # signed in, so a member is never filed under an unrelated account.
     session_employee = getattr(request.state, "employee", None)
-    recorded_by_hint = payload.recorded_by
-    if recorded_by_hint is None and session_employee:
-        recorded_by_hint = session_employee.get("id")
+    recorded_by_hint = payload.agent_user_id
+    if recorded_by_hint is None:
+        recorded_by_hint = (session_employee or {}).get("id")
+    if recorded_by_hint is None:
+        recorded_by_hint = payload.recorded_by
+
+    if payload.agent_user_id is not None:
+        if not fetch_one('SELECT 1 FROM "user" WHERE id = %s LIMIT 1', (payload.agent_user_id,)):
+            raise HTTPException(status_code=400, detail="That agent account does not exist.")
+
+    # A member enrolled in the field is a request, not a finished record: the
+    # office checks the paperwork before it counts. Enrolments taken at the desk
+    # by an employee or admin are approved as they are saved.
+    caller_role = (session_employee or {}).get("role")
+    approval_status = "Pending" if caller_role in ("agent", "agent_collector") else "Approved"
+
+    # A blank member id lets the sequence pick the next one. A supplied id is
+    # used verbatim, which is how an old member keeps their original number.
+    requested_id = payload.nmem_id
+    if requested_id is not None and requested_id <= 0:
+        raise HTTPException(status_code=400, detail="Member ID must be a positive whole number.")
 
     with psycopg.connect(get_db_url(), row_factory=dict_row) as conn:
         recorded_by = _resolve_recording_user_id(conn, recorded_by_hint)
 
         with conn.cursor() as cur:
+            if requested_id is not None:
+                cur.execute("SELECT 1 FROM tbl_member WHERE nmem_id = %s", (requested_id,))
+                if cur.fetchone():
+                    raise HTTPException(
+                        status_code=409,
+                        detail=f"Member ID {requested_id} is already taken. Leave it blank to auto-assign.",
+                    )
+
+            # Series number is scoped to the membership type, so "000001" may
+            # legitimately exist once as an old member and once as a new one.
+            membership_type = (payload.cmem_membership_type or "old").strip() or "old"
+            series = (payload.cmem_series_no or "").strip()
+            if series:
+                cur.execute(
+                    """
+                    SELECT nmem_id, cmem_fname || ' ' || cmem_lname AS name
+                    FROM tbl_member
+                    WHERE cmem_series_no = %s
+                      AND LOWER(COALESCE(NULLIF(cmem_membership_type,''),'old')) = LOWER(%s)
+                    LIMIT 1
+                    """,
+                    (series, membership_type),
+                )
+                clash = cur.fetchone()
+                if clash:
+                    raise HTTPException(
+                        status_code=409,
+                        detail=(f"Series {series} is already used by {clash['name']} "
+                                f"(#{clash['nmem_id']}) in the {membership_type} series."),
+                    )
+            else:
+                series = _next_member_series(cur, membership_type)
+
+            id_column = "nmem_id, " if requested_id is not None else ""
+            id_value = "%s, " if requested_id is not None else ""
+            lead_params = [requested_id] if requested_id is not None else []
+
             cur.execute(
-                """
+                f"""
                 INSERT INTO tbl_member (
-                    cmem_fname, cmem_mname, cmem_lname, cmem_suffix,
+                    {id_column}cmem_fname, cmem_mname, cmem_lname, cmem_suffix,
                     cmem_gender, cmem_civilstatus, dmem_birhdate,
                     dmem_dateofmembership, dmem_daterecorded, cmem_placeofbirth,
                     cmem_contactnumber1, cmem_contactnumber2, cmem_height, cmem_weight,
                     cmem_houseblocknumber, cmem_street, cmem_sub_village,
                     cmem_brgy, cmem_city, cmem_province, cmem_zipcode,
-                    id, npackage_id, cmem_mode_payment, cmem_status, ncommission, cmem_membership_type
+                    id, npackage_id, cmem_mode_payment, cmem_status, ncommission, cmem_membership_type,
+                    cmem_series_no, cmem_approval_status
                 ) VALUES (
-                    %s, %s, %s, %s,
+                    {id_value}%s, %s, %s, %s,
                     %s, %s, %s,
                     %s, CURRENT_DATE, %s,
                     %s, %s, %s, %s,
                     %s, %s, %s,
                     %s, %s, %s, %s,
-                    %s, %s, %s, %s, %s, %s
+                    %s, %s, %s, %s, %s, %s, %s, %s
                 )
-                RETURNING nmem_id
+                RETURNING nmem_id, cmem_series_no, cmem_approval_status
                 """,
-                (
+                tuple(lead_params + [
                     payload.cmem_fname, payload.cmem_mname, payload.cmem_lname, payload.cmem_suffix,
                     payload.cmem_gender, payload.cmem_civilstatus, birthdate,
                     membership_date, payload.cmem_placeofbirth,
@@ -4028,10 +4884,22 @@ async def create_member(payload: MemberWriteRequest, request: Request):
                     payload.cmem_houseblocknumber, payload.cmem_street, payload.cmem_sub_village,
                     payload.cmem_brgy, payload.cmem_city, payload.cmem_province, payload.cmem_zipcode,
                     recorded_by, payload.npackage_id, payload.cmem_mode_payment, payload.cmem_status, payload.ncommission,
-                    (payload.cmem_membership_type or "old"),
-                ),
+                    membership_type,
+                    series,
+                    approval_status,
+                ]),
             )
-            created = cur.fetchone()
+
+            if requested_id is not None:
+                # An explicit id bypasses the sequence, so realign it to the
+                # highest id present. Without this, typing the very id the
+                # sequence was about to hand out makes the NEXT auto-assigned
+                # member fail on a duplicate primary key.
+                cur.execute(
+                    "SELECT setval(pg_get_serial_sequence('tbl_member', 'nmem_id'),"
+                    " GREATEST((SELECT MAX(nmem_id) FROM tbl_member), 1), true)"
+                )
+            created = _require_row(cur.fetchone(), "Member")
             # A member owns packages via tbl_member_package — create the first one
             # from the package chosen at signup (if any).
             if payload.npackage_id:
@@ -4057,7 +4925,11 @@ async def create_member(payload: MemberWriteRequest, request: Request):
                 )
         conn.commit()
 
-    return {"status": "created", "nmem_id": created["nmem_id"]}
+    return {
+        "status": "created",
+        "nmem_id": created["nmem_id"],
+        "cmem_series_no": created.get("cmem_series_no"),
+    }
 
 
 @app.put("/api/members/{member_id}")
@@ -4102,10 +4974,61 @@ async def update_member(member_id: int, payload: MemberWriteRequest):
                     member_id,
                 ),
             )
-            updated = cur.fetchone()
+            updated = _require_row(cur.fetchone(), "Member")
         conn.commit()
 
     return {"status": "updated", "nmem_id": updated["nmem_id"]}
+
+
+class MemberApprovalRequest(BaseModel):
+    status: str  # "Approved" or "Declined"
+
+
+@app.put("/api/members/{member_id}/approval")
+async def update_member_approval(member_id: int, payload: MemberApprovalRequest, request: Request):
+    """Approve or decline a member an agent enrolled in the field.
+
+    Only the office decides this. Field roles cannot reach the route at all --
+    _field_role_write_block refuses every write outside their allowlist -- and
+    the check here means the rule holds even if that allowlist ever widens.
+    """
+    status = (payload.status or "").strip().title()
+    if status not in ("Approved", "Declined"):
+        raise HTTPException(status_code=400, detail="Status must be Approved or Declined")
+
+    caller = _caller_identity(request)
+    if not caller:
+        raise HTTPException(status_code=401, detail="Employee authentication required")
+    if caller.get("role") in ("agent", "agent_collector", "collector"):
+        raise HTTPException(
+            status_code=403,
+            detail="Only a regular employee or an administrator can approve a member.",
+        )
+
+    existing = fetch_one(
+        "SELECT nmem_id, COALESCE(cmem_approval_status,'Approved') AS approval_status"
+        " FROM tbl_member WHERE nmem_id = %s LIMIT 1",
+        (member_id,),
+    )
+    if not existing:
+        raise HTTPException(status_code=404, detail="Member not found")
+
+    with psycopg.connect(get_db_url(), row_factory=dict_row) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE tbl_member SET cmem_approval_status = %s, dmem_approved_at = now(),"
+                " nmem_approved_by = %s WHERE nmem_id = %s"
+                " RETURNING nmem_id, cmem_approval_status",
+                (status, caller.get("id"), member_id),
+            )
+            updated = _require_row(cur.fetchone(), "Member")
+        conn.commit()
+    return {
+        "status": "updated",
+        "id": updated["nmem_id"],
+        "approval_status": updated["cmem_approval_status"],
+        "previous": existing["approval_status"],
+    }
 
 
 @app.put("/api/members/{member_id}/status")
@@ -4129,10 +5052,125 @@ async def update_member_status(member_id: int, payload: MemberStatusRequest):
                 """,
                 (payload.cmem_status, status_date, member_id),
             )
-            updated = cur.fetchone()
+            updated = _require_row(cur.fetchone(), "Member")
         conn.commit()
 
     return {"status": "updated", "nmem_id": updated["nmem_id"], "cmem_status": payload.cmem_status}
+
+
+def _member_dependent_tables(cur) -> list:
+    """Base tables holding nmem_id that a FK will NOT clean up.
+
+    Only tbl_collection and tbl_beneficiaries cascade; everything else (sessions,
+    certificates, claims, packages, notifications, the member PDS sections)
+    would be left pointing at a member that no longer exists. Discovered rather
+    than hard-coded so a table added later is not silently missed. Views are
+    excluded -- the claims views are read-only projections of tbl_claims.
+    """
+    cur.execute(
+        """
+        SELECT c.table_name
+        FROM information_schema.columns c
+        JOIN information_schema.tables t
+          ON t.table_schema = c.table_schema AND t.table_name = c.table_name
+        WHERE c.table_schema = 'public' AND c.column_name = 'nmem_id'
+          AND t.table_type = 'BASE TABLE'
+          AND c.table_name NOT IN ('tbl_member', 'tbl_collection', 'tbl_beneficiaries')
+        ORDER BY c.table_name
+        """
+    )
+    return [r["table_name"] if isinstance(r, dict) else r[0] for r in cur.fetchall()]
+
+
+@app.get("/api/members/{member_id}/delete-impact")
+async def member_delete_impact(member_id: int):
+    """What deleting this member would destroy, so the confirmation can say so
+    in concrete terms instead of a generic 'are you sure'."""
+    row = fetch_one(
+        """
+        SELECT m.nmem_id,
+               TRIM(CONCAT(COALESCE(m.cmem_fname,''),' ',COALESCE(m.cmem_lname,''))) AS member_name,
+               (SELECT COUNT(*) FROM tbl_collection c WHERE c.nmem_id = m.nmem_id) AS payments,
+               (SELECT COALESCE(SUM(ncol_amount),0) FROM tbl_collection c WHERE c.nmem_id = m.nmem_id) AS amount,
+               (SELECT COUNT(*) FROM tbl_beneficiaries b WHERE b.nmem_id = m.nmem_id) AS beneficiaries,
+               (SELECT COUNT(*) FROM tbl_member_package p WHERE p.nmem_id = m.nmem_id) AS packages
+        FROM tbl_member m WHERE m.nmem_id = %s LIMIT 1
+        """,
+        (member_id,),
+    )
+    if not row:
+        raise HTTPException(status_code=404, detail="Member not found")
+    return {
+        "nmem_id": row["nmem_id"],
+        "member_name": row["member_name"],
+        "payments": int(row["payments"]),
+        "amount": float(row["amount"] or 0),
+        "beneficiaries": int(row["beneficiaries"]),
+        "packages": int(row["packages"]),
+    }
+
+
+@app.delete("/api/members/{member_id}")
+async def delete_member(member_id: int):
+    """Delete a member and everything hanging off them.
+
+    A CSV of the member and every payment is written to logs/ first: this
+    destroys financial history that two foreign keys cascade away silently, and
+    a file on disk is the only way back.
+    """
+    with psycopg.connect(get_db_url(), row_factory=dict_row) as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM tbl_member WHERE nmem_id = %s LIMIT 1", (member_id,))
+            member = cur.fetchone()
+            if not member:
+                raise HTTPException(status_code=404, detail="Member not found")
+
+            cur.execute(
+                "SELECT * FROM tbl_collection WHERE nmem_id = %s ORDER BY ccol_or_number",
+                (member_id,),
+            )
+            payments = cur.fetchall()
+
+            # ---- backup before anything is removed -------------------------
+            import csv as _csv
+            log_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "..", "logs")
+            log_dir = os.path.abspath(log_dir)
+            os.makedirs(log_dir, exist_ok=True)
+            backup = os.path.join(
+                log_dir, f"deleted_member_{member_id}_{date.today().isoformat()}.csv"
+            )
+            with open(backup, "w", newline="", encoding="utf-8") as fh:
+                w = _csv.writer(fh)
+                w.writerow(["section", "field", "value"])
+                for k, v in member.items():
+                    w.writerow(["member", k, v])
+                if payments:
+                    w.writerow([])
+                    w.writerow(["payments"] + list(payments[0].keys()))
+                    for p in payments:
+                        w.writerow(["payment"] + [p[k] for k in payments[0].keys()])
+
+            # ---- rows no foreign key would clean up -------------------------
+            removed = {}
+            for table in _member_dependent_tables(cur):
+                cur.execute(f"DELETE FROM {table} WHERE nmem_id = %s", (member_id,))
+                if cur.rowcount:
+                    removed[table] = cur.rowcount
+
+            # tbl_collection and tbl_beneficiaries go with the member (ON DELETE CASCADE)
+            cur.execute("DELETE FROM tbl_member WHERE nmem_id = %s", (member_id,))
+        conn.commit()
+
+    name = f"{member.get('cmem_fname') or ''} {member.get('cmem_lname') or ''}".strip()
+    return {
+        "status": "deleted",
+        "nmem_id": member_id,
+        "member_name": name,
+        "payments_removed": len(payments),
+        "amount_removed": float(sum(_coerce_float(p["ncol_amount"]) for p in payments)),
+        "related_rows_removed": removed,
+        "backup_file": backup,
+    }
 
 
 @app.get("/api/member-beneficiaries/{member_id}")
@@ -4229,7 +5267,7 @@ async def add_member_package(payload: MemberPackageRequest, request: Request):
                 (payload.nmem_id, payload.npackage_id, status, membership_date, membership_date,
                  payload.cmem_mode_payment, payload.ncommission, recorded_by),
             )
-            created = cur.fetchone()
+            created = _require_row(cur.fetchone(), "Member package")
             # Keep tbl_member.npackage_id pointing at a package for legacy queries
             # if the member somehow had none.
             if not member.get("npackage_id"):
@@ -4299,18 +5337,22 @@ async def member_collections(member_id: int, request: Request):
             COALESCE(NULLIF(c.payment_type, ''), 'Contribution') AS payment_type,
             c.nmp_id,
             COALESCE(p.cpackage_name, 'N/A') AS package_name,
-            -- New payments store the recording user in collector_user_id; legacy
-            -- rows resolve the old way via tbl_employee.
+            -- The member's e-signature captured at the point of payment, so the
+            -- Statement of Account can show proof they handed the money over.
+            c.member_signature,
+            to_char(c.dsignature_at, 'YYYY-MM-DD') AS signed_at,
+            -- New payments store the recording user in collector_user_id;
+            -- legacy rows carry it in c.id, which is also a user id.
             COALESCE(cu.first_name, u.first_name, '') AS first_name,
             COALESCE(cu.middle_name, u.middle_name, '') AS middle_name,
             COALESCE(cu.last_name, u.last_name, '') AS last_name,
-            COALESCE(cu.suffix, u.suffix, '') AS suffix
+            COALESCE(cu.suffix, u.suffix, '') AS suffix,
+            """ + _COLLECTOR_LABEL_SQL + """ AS collector_label
         FROM tbl_collection c
         LEFT JOIN tbl_member_package mp ON mp.nmp_id = c.nmp_id
         LEFT JOIN tbl_package p ON p.npackage_id = mp.npackage_id
         LEFT JOIN "user" cu ON cu.id = c.collector_user_id
-        LEFT JOIN tbl_employee e ON e.emp_id = c.id
-        LEFT JOIN "user" u ON u.id = e.nuser_id
+        LEFT JOIN "user" u ON u.id = c.id""" + _COLLECTOR_LABEL_JOIN + """
         WHERE c.nmem_id = %s
         ORDER BY c.dcol_or_date DESC, c.ccol_or_number DESC
         """,
@@ -4519,7 +5561,7 @@ async def create_beneficiary(payload: BeneficiaryWriteRequest):
                     payload.cben_contact,
                 ),
             )
-            created = cur.fetchone()
+            created = _require_row(cur.fetchone(), "Beneficiary")
         conn.commit()
 
     return {"status": "created", "nbeneficiaries_id": created["nbeneficiaries_id"]}
@@ -4565,7 +5607,7 @@ async def update_beneficiary(beneficiary_id: int, payload: BeneficiaryWriteReque
                     beneficiary_id,
                 ),
             )
-            updated = cur.fetchone()
+            updated = _require_row(cur.fetchone(), "Beneficiary")
         conn.commit()
 
     return {"status": "updated", "nbeneficiaries_id": updated["nbeneficiaries_id"]}
@@ -4676,6 +5718,21 @@ async def issue_certificate(payload: CertificateRequest, request: Request):
     if not member:
         raise HTTPException(status_code=404, detail="Member not found")
 
+    # A Certificate of Full Payment states the contract is settled, so it may
+    # only be issued once it actually is. Without this the office could hand a
+    # member a certificate that contradicts their own balance.
+    if ctype == "fullpayment":
+        outstanding = _coerce_float(member["package_price"]) - _coerce_float(member["total_paid"])
+        if outstanding > 0.005:  # a fraction of a centavo is rounding, not a debt
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"{(member['member_name'] or 'This member').strip()} still owes "
+                    f"PHP {outstanding:,.2f}. A Certificate of Full Payment can only be "
+                    "issued once the contract is fully paid."
+                ),
+            )
+
     prefix = f"{'COC' if ctype == 'coverage' else 'COF'}-{date.today().year}-"
     session_employee = getattr(request.state, "employee", None)
     issued_by = session_employee.get("id") if session_employee else None
@@ -4688,7 +5745,7 @@ async def issue_certificate(payload: CertificateRequest, request: Request):
                 "VALUES (%s,%s,%s,CURRENT_DATE,%s) RETURNING cert_id, to_char(dissued,'YYYY-MM-DD') AS dissued",
                 (cert_no, payload.member_id, ctype, issued_by),
             )
-            created = cur.fetchone()
+            created = _require_row(cur.fetchone(), "Certificate")
         conn.commit()
 
     price = _coerce_float(member["package_price"])
@@ -4805,12 +5862,98 @@ async def employees_recent(
             COALESCE(po.cpost_name,'N/A') AS position,
             COALESCE(s.cbranch_name,'N/A') AS branch,
             COALESCE(u.status,'') AS status,
-            COALESCE(u.email,'') AS email
+            COALESCE(u.email,'') AS email,
+            -- Which table this person works when collecting (e.g. "Table 1").
+            COALESCE(u.collection_table,'') AS collection_table,
+            -- Drives the role editor: an admin row is never editable there, and
+            -- the office/agent choice is preselected from the current position.
+            EXISTS (SELECT 1 FROM auth_assignment a
+                     WHERE a.user_id = u.id AND a.item_name = 'Admin') AS is_admin,
+            EXISTS (SELECT 1 FROM auth_assignment a
+                     WHERE a.user_id = u.id AND a.item_name = 'Register User') AS can_manage_accounts,
+            COALESCE(po.cpost_name,'') AS position_name
         FROM "user" u
         LEFT JOIN tbl_position po ON po.npost_id = u.npost_id
         LEFT JOIN tbl_section s ON s.nsection_id = u.nsection_id
         {where}
         ORDER BY u.id DESC
+        LIMIT %s OFFSET %s
+        """,
+        tuple(params),
+    )
+
+
+@app.get("/api/employees/{employee_id}/members")
+async def employee_members(
+    employee_id: int,
+    request: Request,
+    q: str = Query(default=""),
+    membership_type: Optional[str] = Query(default=None),
+    status: Optional[str] = Query(default=None),
+    approval: Optional[str] = Query(default=None),
+    limit: int = Query(default=500, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+):
+    """List members booked under one employee for the admin employee view."""
+    caller = _caller_identity(request)
+    if not caller or caller["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Only administrators can view employee member lists")
+
+    employee = fetch_one('SELECT id FROM "user" WHERE id = %s LIMIT 1', (employee_id,))
+    if not employee:
+        raise HTTPException(status_code=404, detail="Employee not found")
+
+    clauses = ["m.id = %s"]
+    params: list = [employee_id]
+    query_text = q.strip()
+    if query_text:
+        like = f"%{query_text}%"
+        clauses.append(
+            "(CONCAT(COALESCE(m.cmem_fname,''),' ',COALESCE(m.cmem_mname,''),' ',"
+            "COALESCE(m.cmem_lname,''),' ',COALESCE(m.cmem_suffix,'')) ILIKE %s "
+            "OR CAST(m.nmem_id AS TEXT) ILIKE %s "
+            "OR COALESCE(m.cmem_series_no,'') ILIKE %s "
+            "OR COALESCE(p.cpackage_name,'') ILIKE %s)"
+        )
+        params.extend([like, like, like, like])
+
+    wanted_type = (membership_type or "").strip().lower()
+    if wanted_type == "new":
+        clauses.append("LOWER(COALESCE(m.cmem_membership_type,'')) = 'new'")
+    elif wanted_type == "old":
+        clauses.append("LOWER(COALESCE(NULLIF(m.cmem_membership_type,''),'old')) = 'old'")
+
+    wanted_status = (status or "").strip().lower()
+    if wanted_status in ("rendered", "unrendered"):
+        clauses.append("COALESCE(m.cmem_status,'') ILIKE %s")
+        params.append(f"{wanted_status}%")
+
+    wanted_approval = (approval or "").strip().lower()
+    if wanted_approval in ("pending", "approved", "declined"):
+        clauses.append("LOWER(COALESCE(m.cmem_approval_status,'approved')) = %s")
+        params.append(wanted_approval)
+
+    params.extend([limit, offset])
+    return fetch_all(
+        f"""
+        SELECT
+            m.nmem_id,
+            CONCAT(
+                COALESCE(m.cmem_fname,''),
+                CASE WHEN COALESCE(m.cmem_mname,'') <> '' THEN ' ' || m.cmem_mname ELSE '' END,
+                ' ', COALESCE(m.cmem_lname,''),
+                CASE WHEN COALESCE(m.cmem_suffix,'') <> '' THEN ' ' || m.cmem_suffix ELSE '' END
+            ) AS member_name,
+            COALESCE(to_char(m.dmem_dateofmembership,'YYYY-MM-DD'),'') AS membership_date,
+            COALESCE(m.cmem_membership_type,'old') AS membership_type,
+            COALESCE(p.cpackage_name,'N/A') AS package_name,
+            COALESCE(m.cmem_status,'N/A') AS status,
+            COALESCE(m.cmem_approval_status,'Approved') AS approval_status,
+            COALESCE(m.cmem_series_no,'') AS series_no
+        FROM tbl_member m
+        LEFT JOIN tbl_package p ON p.npackage_id = m.npackage_id
+        WHERE {' AND '.join(clauses)}
+        ORDER BY m.dmem_dateofmembership DESC NULLS LAST, m.nmem_id DESC
         LIMIT %s OFFSET %s
         """,
         tuple(params),
@@ -4837,8 +5980,114 @@ async def employee_detail(employee_id: int):
     return row
 
 
+@app.delete("/api/employees/{employee_id}")
+async def delete_employee(employee_id: int, request: Request):
+    """Permanently remove a user account.
+
+    Refused when the account owns operational history. tbl_collection.id and
+    tbl_member.id both point here with ON DELETE NO ACTION, so PostgreSQL would
+    reject the delete anyway — but it would surface as a raw foreign-key error.
+    Counting first lets the UI say exactly what is in the way and steer the admin
+    to Disable, which keeps the audit trail intact.
+
+    The account's own personal records (PDS, education, references, RBAC rows)
+    are removed with it: those tables cascade, and they are meaningless without
+    the user.
+    """
+    caller = _caller_identity(request)
+    if caller and int(caller["id"]) == int(employee_id):
+        raise HTTPException(status_code=400, detail="You cannot delete your own account")
+
+    target = fetch_one('SELECT id, username FROM "user" WHERE id = %s LIMIT 1', (employee_id,))
+    if not target:
+        raise HTTPException(status_code=404, detail="User account not found")
+
+    links = fetch_one(
+        """
+        SELECT
+          (SELECT COUNT(*) FROM tbl_collection WHERE id = %s) AS payments,
+          (SELECT COUNT(*) FROM tbl_member     WHERE id = %s) AS members,
+          (SELECT COUNT(*) FROM tbl_records    WHERE n_user_id = %s) AS records
+        """,
+        (employee_id, employee_id, employee_id),
+    ) or {}
+
+    blocking = {k: int(v or 0) for k, v in links.items() if int(v or 0) > 0}
+    if blocking:
+        parts = ", ".join(f"{count} {name}" for name, count in blocking.items())
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"{target['username']} still has {parts} on record. "
+                "Deleting would break that history — disable the account instead."
+            ),
+        )
+
+    with psycopg.connect(get_db_url(), row_factory=dict_row) as conn:
+        with conn.cursor() as cur:
+            cur.execute('DELETE FROM "user" WHERE id = %s', (employee_id,))
+        conn.commit()
+
+    return {"status": "deleted", "id": employee_id, "username": target["username"]}
+
+
+# Starting permissions for a newly created account. Without one of these an
+# account can sign in but every action 403s, because permissions live in
+# auth_assignment and nothing used to write a row there at creation time.
+ACCESS_LEVEL_PERMISSIONS = {
+    # Office staff: full member and payment desk work.
+    "staff": (
+        "Dashboard", "PDS", "Change Password", "Employee Details", "View Package",
+        "Add Member", "Update Member", "Delete Member",
+        "Add Payment", "Update Payment", "Delete Payment",
+    ),
+    # Staff who may also open accounts for new hires.
+    "accounts": (
+        "Dashboard", "PDS", "Change Password", "Employee Details", "View Package",
+        "Add Member", "Update Member", "Delete Member",
+        "Add Payment", "Update Payment", "Delete Payment",
+        "Register User", "View User Account", "Update User Account",
+        ACCOUNT_STATUS_PERMISSION,
+    ),
+    # Field agents/collectors: enrol members and take payments, no deletions.
+    "agent": (
+        "Dashboard", "PDS", "Change Password", "View Package",
+        "Add Member", "Update Member", "Add Payment", "Update Payment",
+    ),
+    "admin": ("Admin",),
+    "none": (),
+}
+DEFAULT_ACCESS_LEVEL = "staff"
+
+
+def _grant_access_level(cur, user_id: int, level: str) -> list:
+    """Write the bundle's permissions into auth_assignment. Only item names that
+    actually exist in auth_item are granted, so a renamed legacy item can never
+    leave a dangling assignment."""
+    wanted = ACCESS_LEVEL_PERMISSIONS.get(level, ())
+    if not wanted:
+        return []
+    cur.execute(
+        "SELECT name FROM auth_item WHERE name = ANY(%s)",
+        (list(wanted),),
+    )
+    valid = [row["name"] for row in cur.fetchall()]
+    for item in valid:
+        cur.execute(
+            """
+            INSERT INTO auth_assignment (item_name, user_id, created_at)
+            SELECT %s, %s, %s
+            WHERE NOT EXISTS (
+                SELECT 1 FROM auth_assignment WHERE item_name = %s AND user_id = %s
+            )
+            """,
+            (item, user_id, str(int(time.time())), item, user_id),
+        )
+    return valid
+
+
 @app.post("/api/employees")
-async def create_employee(payload: EmployeeWriteRequest):
+async def create_employee(payload: EmployeeWriteRequest, request: Request):
     username = payload.username.strip()
     if not username:
         raise HTTPException(status_code=400, detail="Username is required")
@@ -4848,6 +6097,18 @@ async def create_employee(payload: EmployeeWriteRequest):
     existing = fetch_one('SELECT id FROM "user" WHERE LOWER(username) = LOWER(%s) LIMIT 1', (username,))
     if existing:
         raise HTTPException(status_code=409, detail="That username is already taken")
+
+    level = (payload.access_level or DEFAULT_ACCESS_LEVEL).strip().lower()
+    if level not in ACCESS_LEVEL_PERMISSIONS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Access level must be one of {', '.join(sorted(ACCESS_LEVEL_PERMISSIONS))}",
+        )
+    # Only an admin may mint another admin, otherwise anyone holding "Register
+    # User" could grant themselves the run of the system through a new account.
+    caller = getattr(request.state, "employee", None) or {}
+    if level == "admin" and caller.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Only an administrator can create an administrator account")
 
     password_hash = bcrypt.hashpw(payload.password.encode("utf-8"), bcrypt.gensalt(rounds=12)).decode("utf-8")
     auth_key = secrets.token_hex(16)
@@ -4861,18 +6122,128 @@ async def create_employee(payload: EmployeeWriteRequest):
                 """
                 INSERT INTO "user" (username, password_hash, auth_key, status,
                     first_name, middle_name, last_name, suffix, email, idnumber,
-                    cgender, npost_id, nsection_id, cemployment_status)
-                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                    cgender, npost_id, nsection_id, cemployment_status, collection_table)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                 RETURNING id
                 """,
                 (username, password_hash, auth_key, payload.status or "10",
                  payload.first_name, payload.middle_name, payload.last_name, payload.suffix,
                  payload.email, payload.idnumber, payload.cgender,
-                 payload.npost_id, payload.nsection_id, payload.cemployment_status),
+                 payload.npost_id, payload.nsection_id, payload.cemployment_status,
+                 payload.collection_table),
             )
-            created = cur.fetchone()
+            created = _require_row(cur.fetchone(), "Employee")
+            granted = _grant_access_level(cur, created["id"], level)
         conn.commit()
-    return {"status": "created", "id": created["id"]}
+    return {"status": "created", "id": created["id"], "access_level": level, "permissions": granted}
+
+
+# The only roles the office may assign. Admin is deliberately absent: it is not
+# offered in the UI and is rejected here, so nobody can promote themselves or a
+# colleague to administrator through the account screen.
+ASSIGNABLE_ROLES = {
+    "employee": {
+        "label": "Office staff",
+        # Bundle depends on whether they may also open accounts (see below).
+        "levels": ("staff", "accounts"),
+    },
+    "agent": {
+        "label": "Agent",
+        "levels": ("agent",),
+        "position": AGENT_POSITION,
+    },
+}
+
+# Every permission this screen manages. A role change clears these and re-grants
+# the new bundle, leaving any permission outside the bundles untouched.
+_MANAGED_PERMISSIONS = sorted({
+    item
+    for level in ("staff", "accounts", "agent")
+    for item in ACCESS_LEVEL_PERMISSIONS[level]
+})
+
+
+class EmployeeRoleRequest(BaseModel):
+    role: str  # "employee" or "agent" -- never "admin"
+    # Office staff only: whether they may open and manage accounts themselves.
+    can_manage_accounts: bool = False
+
+
+@app.put("/api/employees/{employee_id}/role")
+async def update_employee_role(employee_id: int, payload: EmployeeRoleRequest, request: Request):
+    """Move an account between Office staff and Agent.
+
+    Changing the role rewrites two things: the position that _derive_role reads,
+    and the permission bundle in auth_assignment. Admin is not assignable here,
+    an administrator's role may only be changed by another administrator, and
+    nobody may change their own role (which would let office staff quietly
+    reshape their own access)."""
+    role = (payload.role or "").strip().lower()
+    if role not in ASSIGNABLE_ROLES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Role must be one of: {', '.join(sorted(ASSIGNABLE_ROLES))}",
+        )
+
+    caller = _caller_identity(request)
+    if not caller:
+        raise HTTPException(status_code=401, detail="Employee authentication required")
+    caller_permissions = get_user_permissions(int(caller["id"]))
+    caller_is_admin = "Admin" in caller_permissions
+    if not caller_is_admin and "Update User Account" not in caller_permissions:
+        raise HTTPException(status_code=403, detail='Your account lacks the "Update User Account" permission')
+
+    target = fetch_one(
+        'SELECT u.id, u.username, u.npost_id, po.cpost_name AS position '
+        'FROM "user" u LEFT JOIN tbl_position po ON po.npost_id = u.npost_id '
+        'WHERE u.id = %s LIMIT 1',
+        (employee_id,),
+    )
+    if not target:
+        raise HTTPException(status_code=404, detail="Employee not found")
+
+    if int(caller["id"]) == int(employee_id):
+        raise HTTPException(status_code=400, detail="You cannot change your own role")
+
+    if not caller_is_admin and "Admin" in get_user_permissions(int(employee_id)):
+        raise HTTPException(
+            status_code=403,
+            detail="Only an administrator can change an administrator's role",
+        )
+
+    level = "accounts" if (role == "employee" and payload.can_manage_accounts) else ASSIGNABLE_ROLES[role]["levels"][0]
+
+    with psycopg.connect(get_db_url(), row_factory=dict_row) as conn:
+        with conn.cursor() as cur:
+            if role == "agent":
+                cur.execute("SELECT npost_id FROM tbl_position WHERE cpost_name = %s LIMIT 1", (AGENT_POSITION,))
+                position = cur.fetchone()
+                if not position:
+                    raise HTTPException(status_code=500, detail=f'The "{AGENT_POSITION}" position is missing')
+                cur.execute('UPDATE "user" SET npost_id = %s WHERE id = %s', (position["npost_id"], employee_id))
+            else:
+                # Only clear a position that would still derive a field role --
+                # a Cashier I or Data Encoder already reads as office staff, and
+                # blanking their job title would lose real information.
+                current = (target.get("position") or "").strip()
+                if current and _derive_role(current, False) != "employee":
+                    cur.execute('UPDATE "user" SET npost_id = NULL WHERE id = %s', (employee_id,))
+
+            cur.execute(
+                "DELETE FROM auth_assignment WHERE user_id = %s AND item_name = ANY(%s)",
+                (employee_id, _MANAGED_PERMISSIONS),
+            )
+            granted = _grant_access_level(cur, employee_id, level)
+        conn.commit()
+
+    return {
+        "status": "updated",
+        "id": employee_id,
+        "username": target["username"],
+        "role": role,
+        "access_level": level,
+        "permissions": granted,
+    }
 
 
 @app.put("/api/employees/{employee_id}")
@@ -4892,11 +6263,13 @@ async def update_employee(employee_id: int, payload: EmployeeWriteRequest):
         "username = %s", "first_name = %s", "middle_name = %s", "last_name = %s",
         "suffix = %s", "email = %s", "idnumber = %s", "cgender = %s",
         "npost_id = %s", "nsection_id = %s", "cemployment_status = %s", "status = %s",
+        "collection_table = %s",
     ]
     values = [
         payload.username.strip(), payload.first_name, payload.middle_name, payload.last_name,
         payload.suffix, payload.email, payload.idnumber, payload.cgender,
         payload.npost_id, payload.nsection_id, payload.cemployment_status, payload.status or "10",
+        payload.collection_table,
     ]
     if payload.password:
         fields.append("password_hash = %s")
@@ -5014,6 +6387,10 @@ def _ensure_collection_columns():
             # What kind of payment this is. Blank/NULL legacy rows are treated as a
             # regular "Contribution"; the office also offers embalming services.
             cur.execute("ALTER TABLE tbl_collection ADD COLUMN IF NOT EXISTS payment_type TEXT")
+            # Member's e-signature captured at the point of payment (PNG data URL),
+            # proving they acknowledged handing the money to the collector.
+            cur.execute("ALTER TABLE tbl_collection ADD COLUMN IF NOT EXISTS member_signature TEXT")
+            cur.execute("ALTER TABLE tbl_collection ADD COLUMN IF NOT EXISTS dsignature_at TIMESTAMPTZ")
         conn.commit()
 
 
@@ -5488,9 +6865,158 @@ def _ensure_certificate_table():
         conn.commit()
 
 
+def _ensure_employee_pds_columns():
+    """Real civil-status column for the employee PDS.
+
+    tbl_employee never had one, so the PDS form was pointed at `status` -- the
+    account enable/disable flag. Section I therefore showed "10" as the civil
+    status, and saving would have written free text into it.
+    """
+    with psycopg.connect(get_db_url()) as conn:
+        with conn.cursor() as cur:
+            cur.execute("ALTER TABLE tbl_employee ADD COLUMN IF NOT EXISTS ccivil_status VARCHAR(30)")
+            # Anything already sitting in `status` that is clearly a civil
+            # status rather than '10'/'0' is moved across, then reset.
+            cur.execute(
+                """
+                UPDATE tbl_employee
+                SET ccivil_status = status, status = '10'
+                WHERE COALESCE(status,'') NOT IN ('', '0', '10')
+                """
+            )
+        conn.commit()
+
+
+MEMBER_APPROVAL_STATES = ("Approved", "Pending", "Declined")
+
+
+def _ensure_member_approval_schema():
+    """Agent-enrolled members arrive as a request the office checks.
+
+    An agent works in the field and cannot verify the paperwork, so a member they
+    enrol lands as Pending and an employee approves or declines it. Everything
+    already in the table predates this and is treated as Approved, so no existing
+    member disappears from the office's lists.
+    """
+    with psycopg.connect(get_db_url()) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "ALTER TABLE tbl_member ADD COLUMN IF NOT EXISTS cmem_approval_status VARCHAR(12)"
+            )
+            cur.execute(
+                "ALTER TABLE tbl_member ADD COLUMN IF NOT EXISTS dmem_approved_at TIMESTAMP"
+            )
+            cur.execute(
+                "ALTER TABLE tbl_member ADD COLUMN IF NOT EXISTS nmem_approved_by INTEGER"
+            )
+            # Backfill only the NULLs, so re-running never overwrites a decision.
+            cur.execute(
+                "UPDATE tbl_member SET cmem_approval_status = 'Approved'"
+                " WHERE cmem_approval_status IS NULL OR cmem_approval_status = ''"
+            )
+            cur.execute(
+                "CREATE INDEX IF NOT EXISTS idx_member_approval_status"
+                " ON tbl_member (cmem_approval_status)"
+            )
+        conn.commit()
+
+
+def _ensure_member_series_schema():
+    """Series number, kept SEPARATE from nmem_id.
+
+    nmem_id is the primary key, so it can only ever hold one member #1. The
+    office numbers old and new members in independent series, and both may hold
+    000001. That needs its own column plus a uniqueness rule scoped to the
+    membership type, rather than the global one the primary key enforces.
+    """
+    with psycopg.connect(get_db_url()) as conn:
+        with conn.cursor() as cur:
+            cur.execute("ALTER TABLE tbl_member ADD COLUMN IF NOT EXISTS cmem_series_no VARCHAR(20)")
+            cur.execute(
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_member_series_per_type
+                ON tbl_member (LOWER(COALESCE(NULLIF(cmem_membership_type,''),'old')), cmem_series_no)
+                WHERE cmem_series_no IS NOT NULL AND cmem_series_no <> ''
+                """
+            )
+        conn.commit()
+
+
+def _next_member_series(cur, membership_type: str) -> str:
+    """Lowest unused series number within this membership type, 6 digits."""
+    cur.execute(
+        """
+        SELECT COALESCE(MAX(CAST(cmem_series_no AS BIGINT)), 0) + 1 AS next
+        FROM tbl_member
+        WHERE LOWER(COALESCE(NULLIF(cmem_membership_type,''),'old')) = LOWER(%s)
+          AND cmem_series_no ~ '^[0-9]+$'
+        """,
+        (membership_type,),
+    )
+    row = cur.fetchone()
+    nxt = (row["next"] if isinstance(row, dict) else row[0]) or 1
+    return str(int(nxt)).zfill(6)
+
+
+def _ensure_member_id_sequence():
+    """Pull tbl_member's id sequence back in line with the table at startup.
+
+    The sequence can end up far ahead of the real data -- setval is NOT undone
+    by a ROLLBACK, so a single stray call (a dry run, a bulk import script)
+    leaves it permanently advanced and new members get wild ids. max+1 is always
+    free, so lowering it to max() is safe; it is only raised, never lowered,
+    past a real row.
+    """
+    with psycopg.connect(get_db_url()) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT setval(pg_get_serial_sequence('tbl_member', 'nmem_id'),"
+                " GREATEST((SELECT COALESCE(MAX(nmem_id), 0) FROM tbl_member), 1), true)"
+            )
+        conn.commit()
+
+
+def _ensure_staff_assignment_schema():
+    """Where a staff member sits when collecting (e.g. "Table 1"), and the
+    Agent / Collector position that grants agent write access without an
+    agent's read scoping."""
+    with psycopg.connect(get_db_url()) as conn:
+        with conn.cursor() as cur:
+            cur.execute('ALTER TABLE "user" ADD COLUMN IF NOT EXISTS collection_table VARCHAR(50)')
+            cur.execute(
+                """
+                INSERT INTO tbl_position (cpost_name, cpos_code)
+                SELECT %s, %s
+                WHERE NOT EXISTS (SELECT 1 FROM tbl_position WHERE LOWER(cpost_name) = LOWER(%s))
+                """,
+                (AGENT_COLLECTOR_POSITION, "Agent/Collector", AGENT_COLLECTOR_POSITION),
+            )
+        conn.commit()
+
+
+def _ensure_account_status_permission():
+    """Register the permission that lets non-admins enable/disable accounts.
+
+    Enabling and disabling used to be hardcoded to admin. It is now a grantable
+    legacy permission so the office can suspend a departing employee's login
+    without holding the admin password. The item is created if the legacy
+    auth_item table does not already carry it."""
+    with psycopg.connect(get_db_url()) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO auth_item (name, type, description)
+                SELECT %s, 1, 'Enable or disable a user account'
+                WHERE NOT EXISTS (SELECT 1 FROM auth_item WHERE name = %s)
+                """,
+                (ACCOUNT_STATUS_PERMISSION, ACCOUNT_STATUS_PERMISSION),
+            )
+        conn.commit()
+
+
 @app.on_event("startup")
 def _bootstrap_optional_schema():
-    for ensure in (_ensure_po_tables, _ensure_claims_schema, _ensure_certificate_table, _ensure_activity_log_table, _ensure_collection_columns, _ensure_member_columns, _ensure_member_pds_tables, _ensure_package_request_table, _ensure_member_notification_table, _ensure_staff_notification_table, _ensure_user_security_columns, _ensure_member_package_schema, _ensure_plan_assignment_table):
+    for ensure in (_ensure_account_status_permission, _ensure_member_approval_schema, _ensure_po_tables, _ensure_claims_schema, _ensure_certificate_table, _ensure_activity_log_table, _ensure_collection_columns, _ensure_member_columns, _ensure_member_pds_tables, _ensure_package_request_table, _ensure_member_notification_table, _ensure_staff_notification_table, _ensure_user_security_columns, _ensure_member_package_schema, _ensure_plan_assignment_table, _ensure_legality_table, _ensure_staff_assignment_schema, _ensure_member_id_sequence, _ensure_member_series_schema, _ensure_employee_pds_columns):
         try:
             ensure()
         except Exception as exc:  # pragma: no cover - defensive
@@ -5586,7 +7112,7 @@ async def create_po(payload: PoWriteRequest):
                 "INSERT INTO tbl_po (po_no, description, po_date) VALUES (%s,%s,%s::date) RETURNING po_id, po_no",
                 (po_no, payload.description, po_date),
             )
-            created = cur.fetchone()
+            created = _require_row(cur.fetchone(), "Purchase order")
             po_id = created["po_id"]
 
             # Insert the PO's line items in the same transaction (the PO IS its list).
@@ -5665,7 +7191,7 @@ async def create_po_item(po_id: int, payload: PoItemWriteRequest):
                 "INSERT INTO tbl_po_item (po_id, item_no, quantity, unit) VALUES (%s,%s,%s,%s) RETURNING item_id, item_no",
                 (po_id, item_no, payload.quantity, (payload.unit or "").strip() or None),
             )
-            created = cur.fetchone()
+            created = _require_row(cur.fetchone(), "Purchase order item")
         conn.commit()
     return {"status": "created", "item_id": created["item_id"], "item_no": created["item_no"]}
 
@@ -5683,27 +7209,47 @@ async def delete_po_item(item_id: int):
     return {"status": "deleted", "item_id": item_id}
 
 
-def _pds_owner_uid(target_id: int) -> Optional[int]:
-    """Resolve a PDS target (an emp_id OR a nuser_id) to its owning user id.
-    Prefers the nuser_id match because the two id-spaces overlap (see
-    get_pds_payload) — passing a user id must resolve to that same user."""
-    row = fetch_one(
-        "SELECT nuser_id FROM tbl_employee WHERE nuser_id = %s OR emp_id = %s "
-        "ORDER BY (nuser_id = %s) DESC, emp_id DESC LIMIT 1",
-        (target_id, target_id, target_id),
-    )
-    return int(row["nuser_id"]) if row and row.get("nuser_id") is not None else None
+def _pds_target_belongs_to(target_id: int, caller_uid: int, id_kind: str = "any") -> bool:
+    """Does this PDS target (an emp_id OR a nuser_id) belong to this caller?
+
+    Asked as a direct question rather than by resolving the target to a single
+    owner first. The two id-spaces overlap badly -- 135 employees have an emp_id
+    that is also somebody else's nuser_id -- so "resolve then compare" picked the
+    wrong row and refused people access to their OWN sheet: asking for emp_id 691
+    (Rechiel Nalam, owner 812) matched ANN MARIE GARCIA, whose nuser_id is 691.
+
+    A single row that ties the target to the caller is unambiguous, and cannot
+    grant access to anyone else's sheet.
+    """
+    if id_kind == "emp":
+        sql = "SELECT 1 AS ok FROM tbl_employee WHERE nuser_id = %s AND emp_id = %s LIMIT 1"
+        args = (caller_uid, target_id)
+    elif id_kind == "user":
+        sql = "SELECT 1 AS ok FROM tbl_employee WHERE nuser_id = %s AND nuser_id = %s LIMIT 1"
+        args = (caller_uid, target_id)
+    else:
+        # Reads accept either id-space, which is how the PDS page loads a sheet.
+        sql = ("SELECT 1 AS ok FROM tbl_employee"
+               " WHERE nuser_id = %s AND (emp_id = %s OR nuser_id = %s) LIMIT 1")
+        args = (caller_uid, target_id, target_id)
+    return bool(fetch_one(sql, args))
 
 
-def _assert_pds_access(request: Request, target_id: int) -> None:
+def _assert_pds_access(request: Request, target_id: int, id_kind: str = "any") -> None:
     """PDS is personal: a non-admin may only read/write their OWN sheet, while
-    admins may access anyone's. target_id may be an emp_id or a nuser_id."""
+    admins may access anyone's.
+
+    id_kind says which id-space target_id is in. Writes pass 'emp' or 'user' so
+    the check is exact -- accepting either space lets the two overlap, and one
+    user's id happening to equal another's emp_id would otherwise open that
+    person's sheet (user 690 vs emp_id 690 did exactly that).
+    """
     caller = _caller_identity(request)
     if caller is None:
         raise HTTPException(status_code=401, detail="Employee authentication required")
     if caller["role"] == "admin":
         return
-    if _pds_owner_uid(target_id) != caller["id"]:
+    if not _pds_target_belongs_to(target_id, caller["id"], id_kind):
         raise HTTPException(status_code=403, detail="You can only view or edit your own PDS")
 
 
@@ -5720,7 +7266,7 @@ def _assert_pds_row_access(request: Request, config: dict, row_id: int) -> None:
         (row_id,),
     )
     owner = row.get("id") if row else None
-    if owner is None or _pds_owner_uid(int(owner)) != caller["id"]:
+    if owner is None or not _pds_target_belongs_to(int(owner), caller["id"]):
         raise HTTPException(status_code=403, detail="You can only edit your own PDS")
 
 
@@ -5770,7 +7316,10 @@ async def pds_by_member_id(member_id: int, request: Request):
 # Column order used by the Section I (personal information) update.
 _PDS_PERSONAL_COLUMNS = [
     "first_name", "middle_name", "last_name", "suffix",
-    "cgender", "status", "ccitizenship", "cplaceofbirth",
+    # ccivil_status, NOT status: the PDS form's Civil Status was wired to the
+    # employee's ACCOUNT status column, so the sheet displayed "10" and saving
+    # it wrote "Married" into a field that is meant to hold '10'/'0'.
+    "cgender", "ccivil_status", "ccitizenship", "cplaceofbirth",
     "cheight", "cweight", "cbloodtype",
     "cgsis_no", "cpagibig_no", "cphilhealth_no", "csss_no", "ctin_no",
     "cmobile_no", "ctelephone_no",
@@ -5885,7 +7434,7 @@ async def list_pds_section(user_id: int, section: str, request: Request):
 
 @app.post("/api/pds/{user_id}/sections/{section}")
 async def create_pds_section(user_id: int, section: str, payload: dict, request: Request):
-    _assert_pds_access(request, user_id)
+    _assert_pds_access(request, user_id, id_kind="user")
     config = _pds_section(section)
     values = _pds_section_values(config, payload)
     columns = config["fields"] + ["id"]
@@ -5897,7 +7446,7 @@ async def create_pds_section(user_id: int, section: str, payload: dict, request:
                 f"RETURNING {config['pk']}",
                 tuple(values + [user_id]),
             )
-            created = cur.fetchone()
+            created = _require_row(cur.fetchone(), "PDS entry")
         conn.commit()
     return {"status": "created", "id": created[config["pk"]]}
 
@@ -5940,7 +7489,7 @@ async def delete_pds_section(section: str, row_id: int, request: Request):
 
 @app.put("/api/pds/{emp_id}/personal")
 async def update_pds_personal(emp_id: int, payload: PdsPersonalRequest, request: Request):
-    _assert_pds_access(request, emp_id)
+    _assert_pds_access(request, emp_id, id_kind="emp")
     existing = fetch_one(
         """
         SELECT emp_id,
@@ -5980,7 +7529,241 @@ async def update_pds_personal(emp_id: int, payload: PdsPersonalRequest, request:
                 f"UPDATE tbl_employee SET {', '.join(set_fragments)} WHERE emp_id = %s RETURNING emp_id",
                 tuple(values),
             )
-            updated = cur.fetchone()
+            updated = _require_row(cur.fetchone(), "Employee PDS")
         conn.commit()
 
     return {"status": "updated", "emp_id": updated["emp_id"]}
+
+
+# ---------------------------------------------------------------------------
+# Legality documents (permits and certificates shown on the landing page)
+#
+# These were hard-coded into landing.html, so renewing a permit meant editing
+# markup and rebuilding both apps. They now live here, with the scan stored as
+# bytes, so an admin can update them from Master Data and every installed copy
+# picks the change up on next load.
+# ---------------------------------------------------------------------------
+LEGALITY_SEED = [
+    ("Mata Memorial Chapel", "Funeral parlor & services", "LGU", "Mayor's Business Permit",
+     "Funeral parlor & services, coffin retail and manufacture - City of Butuan",
+     "Permit No. 2025-15278", "Issued 24 Apr 2025 · revised 27 Aug 2025", "2025-12-31",
+     "business-permit-mata-memorial.jpg", 1),
+    ("Mata Memorial Chapel", "Funeral parlor & services", "BFP", "Fire Safety Inspection",
+     "Bureau of Fire Protection - classified as Business Occupancy",
+     "FSIC R13-ADN-25-04-13,175", "Issued 23 Apr 2025 · valid until 23 Apr 2026", "2026-04-23",
+     "fire-safety-mata-memorial.jpg", 2),
+    ("Mata Memorial Chapel", "Funeral parlor & services", "CHO", "Sanitary Permit",
+     "City Health Office - to operate a funeral parlor / funeral services",
+     "Permit No. 2025-16411", "Issued 12 Feb 2025 · valid until 31 Dec 2025", "2025-12-31",
+     "sanitary-permit-mata-memorial.jpg", 3),
+    ("Mata Memorial Chapel", "Funeral parlor & services", "CENRO", "Environmental Clearance",
+     "City Environment & Natural Resources Department, Butuan City",
+     "EC No. BXU-04-16302-2025", "Issued 24 Apr 2025", None,
+     "environmental-clearance-mata-memorial.jpg", 4),
+    ("Mar Mata Funeral Lay-Away", "Pre-need life plans", "LGU", "Mayor's Business Permit",
+     "Pre-need life plan - City of Butuan",
+     "Permit No. 2025-15279", "Issued 24 Apr 2025", "2025-12-31",
+     "business-permit-mar-mata.jpg", 5),
+    ("Mar Mata Funeral Lay-Away", "Pre-need life plans", "DTI", "Business Name Registration",
+     "Department of Trade & Industry - Region 13 (Caraga)",
+     "Cert. No. 05871028", "Registered 26 Feb 2019 · valid until 26 Feb 2024", "2024-02-26",
+     "dti-business-name-mar-mata.jpg", 6),
+    ("Mar Mata Funeral Lay-Away", "Pre-need life plans", "BFP", "Fire Safety Inspection",
+     "Bureau of Fire Protection - classified as Business Occupancy",
+     "FSIC R13-ADN-25-03-13,174", "Issued 23 Apr 2025 · valid until 23 Apr 2026", "2026-04-23",
+     "fire-safety-mar-mata.jpg", 7),
+    ("Mar Mata Funeral Lay-Away", "Pre-need life plans", "DOH", "Embalmer's Licence",
+     "Committee of Examiners for Undertakers & Embalmers - held by the proprietor",
+     "Licence No. 2080", "Renewed 16 May 2022 · valid until 13 Apr 2025", "2025-04-13",
+     "embalmer-license-mata.jpg", 8),
+]
+
+
+def _ensure_legality_table():
+    with psycopg.connect(get_db_url()) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS tbl_legality (
+                    nlegal_id    SERIAL PRIMARY KEY,
+                    centity      VARCHAR(120) NOT NULL,
+                    centity_note VARCHAR(160),
+                    cbadge       VARCHAR(24),
+                    ctitle       VARCHAR(160) NOT NULL,
+                    cdescription TEXT,
+                    creference   VARCHAR(120),
+                    cvalidity    VARCHAR(200),
+                    dexpiry      DATE,
+                    image_data   BYTEA,
+                    image_mime   VARCHAR(60),
+                    nsort        INTEGER NOT NULL DEFAULT 0,
+                    is_active    BOOLEAN NOT NULL DEFAULT TRUE
+                )
+                """
+            )
+            cur.execute("SELECT COUNT(*) FROM tbl_legality")
+            if cur.fetchone()[0] == 0:
+                # First run: import the eight cards that were baked into the page,
+                # loading each scan from www/assets/img/certs so nothing is lost.
+                certs_dir = os.path.join(
+                    os.path.dirname(__file__), os.pardir, os.pardir, "www", "assets", "img", "certs"
+                )
+                for row in LEGALITY_SEED:
+                    (entity, note, badge, title, desc, ref, validity, expiry, filename, sort) = row
+                    blob = None
+                    try:
+                        with open(os.path.join(certs_dir, filename), "rb") as fh:
+                            blob = fh.read()
+                    except OSError:
+                        pass
+                    cur.execute(
+                        """
+                        INSERT INTO tbl_legality
+                            (centity, centity_note, cbadge, ctitle, cdescription, creference,
+                             cvalidity, dexpiry, image_data, image_mime, nsort, is_active)
+                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,TRUE)
+                        """,
+                        (entity, note, badge, title, desc, ref, validity, expiry,
+                         blob, "image/jpeg" if blob else None, sort),
+                    )
+        conn.commit()
+
+
+class LegalityWriteRequest(BaseModel):
+    centity: str
+    centity_note: Optional[str] = None
+    cbadge: Optional[str] = None
+    ctitle: str
+    cdescription: Optional[str] = None
+    creference: Optional[str] = None
+    cvalidity: Optional[str] = None
+    dexpiry: Optional[str] = None
+    nsort: Optional[int] = 0
+    is_active: Optional[bool] = True
+    image_base64: Optional[str] = None   # data URL or bare base64; replaces the scan
+
+
+def _require_admin(request: Request) -> dict:
+    caller = _caller_identity(request)
+    if not caller:
+        raise HTTPException(status_code=401, detail="Employee authentication required")
+    if "Admin" not in get_user_permissions(int(caller["id"])):
+        raise HTTPException(status_code=403, detail="Admin access required")
+    return caller
+
+
+def _decode_image(value: Optional[str]):
+    """Accept either a data: URL or bare base64. Returns (bytes, mime) or (None, None)."""
+    if not value:
+        return None, None
+    mime = "image/jpeg"
+    payload = value
+    if value.startswith("data:"):
+        header, _, payload = value.partition(",")
+        if ";" in header:
+            mime = header[5:header.index(";")] or mime
+    try:
+        blob = base64.b64decode(payload, validate=False)
+    except Exception:
+        raise HTTPException(status_code=400, detail="The image could not be read.")
+    if len(blob) > 4 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Image is too large (max 4 MB).")
+    return blob, mime
+
+
+_LEGALITY_COLUMNS = (
+    "nlegal_id, centity, centity_note, cbadge, ctitle, cdescription, creference, "
+    "cvalidity, to_char(dexpiry, 'YYYY-MM-DD') AS dexpiry, nsort, is_active, "
+    "(image_data IS NOT NULL) AS has_image"
+)
+
+
+@app.get("/api/public/legalities")
+async def public_legalities():
+    """Read-only feed for the landing page, which renders before anyone signs in."""
+    return fetch_all(
+        f"SELECT {_LEGALITY_COLUMNS} FROM tbl_legality WHERE is_active ORDER BY nsort, nlegal_id"
+    )
+
+
+@app.get("/api/public/legalities/{legal_id}/image")
+async def public_legality_image(legal_id: int):
+    row = fetch_one("SELECT image_data, image_mime FROM tbl_legality WHERE nlegal_id = %s", (legal_id,))
+    if not row or not row.get("image_data"):
+        raise HTTPException(status_code=404, detail="No scan on file for this document")
+    return Response(
+        content=bytes(row["image_data"]),
+        media_type=row.get("image_mime") or "image/jpeg",
+        headers={"Cache-Control": "public, max-age=300"},
+    )
+
+
+@app.get("/api/legalities")
+async def list_legalities(request: Request):
+    _require_admin(request)
+    return fetch_all(f"SELECT {_LEGALITY_COLUMNS} FROM tbl_legality ORDER BY nsort, nlegal_id")
+
+
+@app.post("/api/legalities")
+async def create_legality(payload: LegalityWriteRequest, request: Request):
+    _require_admin(request)
+    blob, mime = _decode_image(payload.image_base64)
+    row = fetch_one(
+        """
+        INSERT INTO tbl_legality
+            (centity, centity_note, cbadge, ctitle, cdescription, creference,
+             cvalidity, dexpiry, image_data, image_mime, nsort, is_active)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+        RETURNING nlegal_id
+        """,
+        (payload.centity, payload.centity_note, payload.cbadge, payload.ctitle,
+         payload.cdescription, payload.creference, payload.cvalidity,
+         payload.dexpiry or None, blob, mime, payload.nsort or 0,
+         True if payload.is_active is None else payload.is_active),
+    )
+    return {"status": "created", "id": row["nlegal_id"]}
+
+
+@app.put("/api/legalities/{legal_id}")
+async def update_legality(legal_id: int, payload: LegalityWriteRequest, request: Request):
+    _require_admin(request)
+    existing = fetch_one("SELECT nlegal_id FROM tbl_legality WHERE nlegal_id = %s", (legal_id,))
+    if not existing:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    fields = [
+        "centity = %s", "centity_note = %s", "cbadge = %s", "ctitle = %s",
+        "cdescription = %s", "creference = %s", "cvalidity = %s", "dexpiry = %s",
+        "nsort = %s", "is_active = %s",
+    ]
+    values = [
+        payload.centity, payload.centity_note, payload.cbadge, payload.ctitle,
+        payload.cdescription, payload.creference, payload.cvalidity,
+        payload.dexpiry or None, payload.nsort or 0,
+        True if payload.is_active is None else payload.is_active,
+    ]
+    # Only replace the scan when a new one was actually supplied.
+    blob, mime = _decode_image(payload.image_base64)
+    if blob is not None:
+        fields += ["image_data = %s", "image_mime = %s"]
+        values += [blob, mime]
+    values.append(legal_id)
+
+    with psycopg.connect(get_db_url(), row_factory=dict_row) as conn:
+        with conn.cursor() as cur:
+            cur.execute(f"UPDATE tbl_legality SET {', '.join(fields)} WHERE nlegal_id = %s", tuple(values))
+        conn.commit()
+    return {"status": "updated", "id": legal_id}
+
+
+@app.delete("/api/legalities/{legal_id}")
+async def delete_legality(legal_id: int, request: Request):
+    _require_admin(request)
+    with psycopg.connect(get_db_url(), row_factory=dict_row) as conn:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM tbl_legality WHERE nlegal_id = %s", (legal_id,))
+            removed = cur.rowcount
+        conn.commit()
+    if not removed:
+        raise HTTPException(status_code=404, detail="Document not found")
+    return {"status": "deleted", "id": legal_id}
