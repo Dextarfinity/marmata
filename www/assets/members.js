@@ -623,6 +623,10 @@
     if (memberFormPackage) {
       memberFormPackage.value = profile.npackage_id != null ? String(profile.npackage_id) : '';
     }
+    const renderedDate = el('memberFormRenderedDate');
+    if (renderedDate) {
+      renderedDate.value = clean(profile.dstatus_date);
+    }
 
     if (memberFormTitle) {
       const name = joinName([profile.cmem_fname, profile.cmem_lname]);
@@ -649,6 +653,7 @@
 
     const packageValue = memberFormPackage ? clean(memberFormPackage.value) : '';
     payload.npackage_id = packageValue ? Number(packageValue) : null;
+    payload.dstatus_date = clean(el('memberFormRenderedDate')?.value) || null;
 
     // Reference ID: blank means "next free in this series". Sent as a STRING
     // so leading zeros survive — 000001 must stay 000001, not become 1. It is
@@ -729,6 +734,10 @@
     }
     if (memberFormAgentId) {
       memberFormAgentId.value = '';
+    }
+    const renderedDate = el('memberFormRenderedDate');
+    if (renderedDate) {
+      renderedDate.value = '';
     }
     showAgentHint();
     refreshAge();

@@ -218,6 +218,7 @@ class MemberWriteRequest(BaseModel):
     cmem_civilstatus: str
     dmem_birhdate: str
     dmem_dateofmembership: Optional[str] = None
+    dstatus_date: Optional[str] = None
     cmem_placeofbirth: Optional[str] = None
     cmem_contactnumber1: Optional[str] = None
     cmem_contactnumber2: Optional[str] = None
@@ -4954,6 +4955,7 @@ async def update_member(member_id: int, payload: MemberWriteRequest):
         raise HTTPException(status_code=400, detail="Birth date is required")
 
     membership_date = _resolve_date_text(payload.dmem_dateofmembership, "membership date")
+    rendered_date = _resolve_date_text(payload.dstatus_date, "rendered date")
 
     existing = fetch_one(
         "SELECT nmem_id, cmem_membership_type, cmem_series_no FROM tbl_member WHERE nmem_id = %s LIMIT 1", (member_id,)
@@ -4990,6 +4992,7 @@ async def update_member(member_id: int, payload: MemberWriteRequest):
                     cmem_fname = %s, cmem_mname = %s, cmem_lname = %s, cmem_suffix = %s,
                     cmem_gender = %s, cmem_civilstatus = %s, dmem_birhdate = %s,
                     dmem_dateofmembership = %s, cmem_placeofbirth = %s,
+                    dstatus_date = %s,
                     cmem_contactnumber1 = %s, cmem_contactnumber2 = %s, cmem_height = %s, cmem_weight = %s,
                     cmem_houseblocknumber = %s, cmem_street = %s, cmem_sub_village = %s,
                     cmem_brgy = %s, cmem_city = %s, cmem_province = %s, cmem_zipcode = %s,
@@ -5002,7 +5005,7 @@ async def update_member(member_id: int, payload: MemberWriteRequest):
                 (
                     payload.cmem_fname, payload.cmem_mname, payload.cmem_lname, payload.cmem_suffix,
                     payload.cmem_gender, payload.cmem_civilstatus, birthdate,
-                    membership_date, payload.cmem_placeofbirth,
+                    membership_date, payload.cmem_placeofbirth, rendered_date,
                     payload.cmem_contactnumber1, payload.cmem_contactnumber2, payload.cmem_height, payload.cmem_weight,
                     payload.cmem_houseblocknumber, payload.cmem_street, payload.cmem_sub_village,
                     payload.cmem_brgy, payload.cmem_city, payload.cmem_province, payload.cmem_zipcode,
