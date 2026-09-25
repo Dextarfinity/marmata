@@ -1673,7 +1673,7 @@ async def enforce_write_auth(request: Request, call_next):
 
             allowed = (
                 employee["is_admin"]
-                or (employee["role"] == "employee" and method == "DELETE" and path.startswith("/api/employees/"))
+                or (employee["role"] == "employee" and request.method == "DELETE" and path.startswith("/api/employees/"))
                 or (required in permissions)
                 or (is_agent and required in _AGENT_PERMISSIONS)
                 or (is_collector and required in _COLLECTOR_PERMISSIONS)
@@ -4577,6 +4577,7 @@ async def recent_members(
     membership_type: Optional[str] = Query(default=None),
     status: Optional[str] = Query(default=None),
     approval: Optional[str] = Query(default=None),
+    payment_status: Optional[str] = Query(default=None),
 ):
     owner = _agent_owner_id(request)
     clauses = []
@@ -4603,6 +4604,12 @@ async def recent_members(
     if wanted_approval in ("pending", "approved", "declined"):
         clauses.append("LOWER(COALESCE(m.cmem_approval_status, 'approved')) = %s")
         lead.append(wanted_approval)
+    wanted_payment = (payment_status or "").strip().lower()
+    paid_expression = "COALESCE((SELECT SUM(ncol_amount) FROM tbl_collection WHERE nmem_id = m.nmem_id), 0)"
+    if wanted_payment == "fully_paid":
+        clauses.append(f"COALESCE(p.npackage_price, 0) > 0 AND {paid_expression} + 0.005 >= COALESCE(p.npackage_price, 0)")
+    elif wanted_payment == "not_fully_paid":
+        clauses.append(f"(COALESCE(p.npackage_price, 0) <= 0 OR {paid_expression} + 0.005 < COALESCE(p.npackage_price, 0))")
     owner_clause = ("WHERE " + " AND ".join(clauses)) if clauses else ""
     params = lead + [limit, offset]
     return fetch_all(
@@ -4662,6 +4669,7 @@ async def search_members(
     membership_type: Optional[str] = Query(default=None),
     status: Optional[str] = Query(default=None),
     approval: Optional[str] = Query(default=None),
+    payment_status: Optional[str] = Query(default=None),
 ):
     query_text = f"%{q.strip()}%"
     owner = _agent_owner_id(request)
@@ -4687,6 +4695,12 @@ async def search_members(
     if wanted_approval in ("pending", "approved", "declined"):
         extra.append("LOWER(COALESCE(m.cmem_approval_status, 'approved')) = %s")
         params.append(wanted_approval)
+    wanted_payment = (payment_status or "").strip().lower()
+    paid_expression = "COALESCE((SELECT SUM(ncol_amount) FROM tbl_collection WHERE nmem_id = m.nmem_id), 0)"
+    if wanted_payment == "fully_paid":
+        extra.append(f"COALESCE(p.npackage_price, 0) > 0 AND {paid_expression} + 0.005 >= COALESCE(p.npackage_price, 0)")
+    elif wanted_payment == "not_fully_paid":
+        extra.append(f"(COALESCE(p.npackage_price, 0) <= 0 OR {paid_expression} + 0.005 < COALESCE(p.npackage_price, 0))")
     owner_clause = ("AND " + " AND ".join(extra)) if extra else ""
     params.append(limit)
     params.append(offset)

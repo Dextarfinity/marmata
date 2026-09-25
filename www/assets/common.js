@@ -2386,17 +2386,16 @@
   }
 
   const CERT_STYLES = `
-    /* Printed on 8 x 4.5 inch landscape stock. Every size below is tuned to
-       that sheet -- 768 x 432 CSS pixels -- so the whole certificate lands on
-       one card with no second page and no scaling by the print dialog. */
-    @page { size: 8in 4.5in; margin: 0; }
+     /* Printed on a portrait US Letter sheet. The explicit page rule overrides
+       the shared preview default when the browser opens the print dialog. */
+     @page { size: 8.5in 11in; margin: 0; }
     body { background: #fff; }
     .pp-body { background: #fff; }
     .pp-doc { max-width: none; padding: 0; background: transparent; box-shadow: none; }
     .cert-sheet {
-      width: 8in;
-      height: 4.5in;
-      padding: 0.09in;
+      width: 8.5in;
+      height: 11in;
+      padding: 0.35in;
       margin: 0 auto;
       background: #fff;
       overflow: hidden;
@@ -2407,7 +2406,7 @@
       border: 5px solid #D9A521;
       outline: 1.5px solid #D9A521;
       outline-offset: 3px;
-      padding: 10px 30px 12px;
+      padding: 36px 54px 40px;
       background: #fff;
     }
     /* Inner hairline, the second rule of the double frame. */
@@ -2425,7 +2424,7 @@
     .corner.bl { bottom: 4px; left: 4px; transform: scaleY(-1); }
     .corner.br { bottom: 4px; right: 4px; transform: scale(-1, -1); }
 
-    .cert-body { position: relative; text-align: center; z-index: 1; }
+    .cert-body { position: relative; text-align: center; z-index: 1; padding-top: 1.35in; }
     /* In the flow at the foot of the certificate, centred and clear of the
        corner flourishes. The printed original carries no number; this is for
        the office's own audit trail. */
@@ -2449,7 +2448,7 @@
     .cert-text .gold { color: #C79A2E; }
     .cert-text strong { color: #0f172a; }
     .cert-line { font-size: 10.5px; margin-top: 2px; }
-    .cert-sign { margin-top: 20px; display: inline-block; text-align: center; }
+    .cert-sign { margin-top: 1.2in; display: inline-block; text-align: center; }
     .sign-name { font-weight: 700; font-size: 10.5px; border-bottom: 1px solid #0f172a; padding: 0 8px 2px; }
     .sign-role { font-size: 9px; margin-top: 1px; }`;
 

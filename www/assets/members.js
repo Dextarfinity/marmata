@@ -115,6 +115,7 @@
   let membershipFilter = '';   // '' = all, 'old', 'new'
   let statusFilter = '';       // '' = all, 'rendered', 'unrendered'
   let approvalFilter = '';     // '' = all, 'pending', 'approved'
+  let paymentFilter = '';      // '' = all, 'fully_paid', 'not_fully_paid'
 
   function el(id) {
     return document.getElementById(id);
@@ -859,9 +860,10 @@
     // selection survives typing in the search box.
     const statusParam = statusFilter ? `&status=${encodeURIComponent(statusFilter)}` : '';
     const approvalParam = approvalFilter ? `&approval=${encodeURIComponent(approvalFilter)}` : '';
+    const paymentParam = paymentFilter ? `&payment_status=${encodeURIComponent(paymentFilter)}` : '';
     const endpoint = query
-      ? `/api/members/search?q=${encodeURIComponent(query)}&${pageParams}${typeParam}${statusParam}${approvalParam}`
-      : `/api/members/recent?${pageParams}${typeParam}${statusParam}${approvalParam}`;
+      ? `/api/members/search?q=${encodeURIComponent(query)}&${pageParams}${typeParam}${statusParam}${approvalParam}${paymentParam}`
+      : `/api/members/recent?${pageParams}${typeParam}${statusParam}${approvalParam}${paymentParam}`;
 
     setPanelState('members-list', 'loading', query ? 'Searching members...' : 'Loading members...');
 
@@ -1449,6 +1451,16 @@
       document.querySelectorAll('[data-approval-filter]').forEach((b) => b.classList.remove('is-active'));
       button.classList.add('is-active');
       approvalFilter = button.getAttribute('data-approval-filter') || '';
+      if (membersPager) membersPager.reset();
+      loadMembers(memberSearchInput?.value.trim() || '');
+    });
+  });
+
+  document.querySelectorAll('[data-payment-filter]').forEach((button) => {
+    button.addEventListener('click', () => {
+      document.querySelectorAll('[data-payment-filter]').forEach((b) => b.classList.remove('is-active'));
+      button.classList.add('is-active');
+      paymentFilter = button.getAttribute('data-payment-filter') || '';
       if (membersPager) membersPager.reset();
       loadMembers(memberSearchInput?.value.trim() || '');
     });
