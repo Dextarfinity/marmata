@@ -17,6 +17,7 @@
   const session = getSession();
   const currentUserId = session && session.id != null ? String(session.id) : null;
   const isAdmin = Boolean(session && session.isAdmin);
+  const canDeleteAccounts = isAdmin || session?.role === 'employee';
 
   function el(id) { return document.getElementById(id); }
   const esc = modal.escapeHtml;
@@ -289,7 +290,7 @@
           <div class="member-row-actions">
             <button class="ghost-btn" type="button" data-emp-edit="${r.id}">Edit</button>
             ${r.is_admin ? '' : `<button class="ghost-btn" type="button" data-emp-role="${r.id}">Edit role</button>`}
-            ${isAdmin && currentUserId !== String(r.id) ? `<button class="ghost-btn is-danger" type="button" data-emp-delete="${r.id}">Delete</button>` : ''}
+            ${canDeleteAccounts && currentUserId !== String(r.id) ? `<button class="ghost-btn is-danger" type="button" data-emp-delete="${r.id}">Delete</button>` : ''}
           </div>
         </td>
       </tr>`;

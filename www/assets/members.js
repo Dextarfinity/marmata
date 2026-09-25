@@ -600,10 +600,10 @@
       memberFormId.value = profile.nmem_id ?? '';
     }
 
-    // The id is fixed once the record exists -- show it, but locked.
+    // The database member ID is fixed; this separate reference ID remains editable.
     if (memberFormSerial) {
-      memberFormSerial.value = profile.nmem_id ?? '';
-      memberFormSerial.disabled = true;
+      memberFormSerial.value = profile.cmem_series_no ?? '';
+      memberFormSerial.disabled = false;
     }
 
     Object.entries(FORM_FIELDS).forEach(([fieldId, column]) => {
@@ -649,12 +649,12 @@
     const packageValue = memberFormPackage ? clean(memberFormPackage.value) : '';
     payload.npackage_id = packageValue ? Number(packageValue) : null;
 
-    // Series number: blank means "next free in this series". Sent as a STRING
+    // Reference ID: blank means "next free in this series". Sent as a STRING
     // so leading zeros survive — 000001 must stay 000001, not become 1. It is
     // unique only within the old/new series, so both may hold 000001.
     const serial = memberFormSerial ? clean(memberFormSerial.value) : '';
     const editing = memberFormId ? clean(memberFormId.value) : '';
-    payload.cmem_series_no = !editing && serial ? serial : null;
+    payload.cmem_series_no = serial || null;
 
     // Who the member is booked under. Blank means the signed-in user, which the
     // server applies, so a blank box can never land on an unrelated account.
@@ -684,7 +684,7 @@
     }
     const editing = memberFormId ? clean(memberFormId.value) : '';
     if (editing) {
-      memberFormSerialHint.textContent = `Member #${editing}. The series number cannot be changed here.`;
+      memberFormSerialHint.textContent = `Member #${editing}. This reference ID can be updated; the member ID stays the same.`;
       return;
     }
     // The series is per membership type, so the same number can exist once in

@@ -1673,6 +1673,7 @@ async def enforce_write_auth(request: Request, call_next):
 
             allowed = (
                 employee["is_admin"]
+                or (employee["role"] == "employee" and method == "DELETE" and path.startswith("/api/employees/"))
                 or (required in permissions)
                 or (is_agent and required in _AGENT_PERMISSIONS)
                 or (is_collector and required in _COLLECTOR_PERMISSIONS)
@@ -4941,10 +4942,31 @@ async def update_member(member_id: int, payload: MemberWriteRequest):
     membership_date = _resolve_date_text(payload.dmem_dateofmembership, "membership date")
 
     existing = fetch_one(
-        "SELECT nmem_id FROM tbl_member WHERE nmem_id = %s LIMIT 1", (member_id,)
+        "SELECT nmem_id, cmem_membership_type, cmem_series_no FROM tbl_member WHERE nmem_id = %s LIMIT 1", (member_id,)
     )
     if not existing:
         raise HTTPException(status_code=404, detail="Member not found")
+
+    membership_type = (payload.cmem_membership_type or existing.get("cmem_membership_type") or "old").strip() or "old"
+    series = (payload.cmem_series_no or "").strip() or None
+    if series:
+        clash = fetch_one(
+            """
+            SELECT nmem_id, cmem_fname || ' ' || cmem_lname AS name
+            FROM tbl_member
+            WHERE cmem_series_no = %s
+              AND LOWER(COALESCE(NULLIF(cmem_membership_type,''),'old')) = LOWER(%s)
+              AND nmem_id <> %s
+            LIMIT 1
+            """,
+            (series, membership_type, member_id),
+        )
+        if clash:
+            raise HTTPException(
+                status_code=409,
+                detail=(f"Reference ID {series} is already used by {clash['name']} "
+                        f"(#{clash['nmem_id']}) in the {membership_type} series."),
+            )
 
     with psycopg.connect(get_db_url(), row_factory=dict_row) as conn:
         with conn.cursor() as cur:
@@ -4958,7 +4980,8 @@ async def update_member(member_id: int, payload: MemberWriteRequest):
                     cmem_houseblocknumber = %s, cmem_street = %s, cmem_sub_village = %s,
                     cmem_brgy = %s, cmem_city = %s, cmem_province = %s, cmem_zipcode = %s,
                     npackage_id = %s, cmem_mode_payment = %s, cmem_status = %s, ncommission = %s,
-                    cmem_membership_type = COALESCE(%s, cmem_membership_type)
+                    cmem_membership_type = COALESCE(%s, cmem_membership_type),
+                    cmem_series_no = %s
                 WHERE nmem_id = %s
                 RETURNING nmem_id
                 """,
@@ -4971,6 +4994,7 @@ async def update_member(member_id: int, payload: MemberWriteRequest):
                     payload.cmem_brgy, payload.cmem_city, payload.cmem_province, payload.cmem_zipcode,
                     payload.npackage_id, payload.cmem_mode_payment, payload.cmem_status, payload.ncommission,
                     payload.cmem_membership_type,
+                    series,
                     member_id,
                 ),
             )
